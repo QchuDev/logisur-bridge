@@ -1,7 +1,7 @@
 import sqlite3
 from pathlib import Path
 
-from app.domain.delivery_note import DeliveryNote
+from app.domain.delivery_note import DeliveryNote, DispatchStatus
 
 DEFAULT_DB_PATH = Path("data/logisur.db")
 
@@ -43,3 +43,32 @@ class DeliveryNoteRepository:
     def count(self) -> int:
         with self._connect() as conn:
             return conn.execute("SELECT COUNT(*) FROM delivery_notes").fetchone()[0]
+
+    def get_pending(self) -> list[DeliveryNote]:
+        """Notes that still have to be sent to Expreso, in load order."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT payload FROM delivery_notes WHERE status = ? ORDER BY created_at, rowid",
+                (DispatchStatus.PENDING,),
+            ).fetchall()
+        return [DeliveryNote.model_validate_json(row[0]) for row in rows]
+
+    def mark_sent(self, note_number: str, tracking_id: str) -> None:
+        self._update(note_number, DispatchStatus.SENT, tracking_id=tracking_id, last_error=None)
+
+    def mark_rejected(self, note_number: str, error: str) -> None:
+        self._update(note_number, DispatchStatus.REJECTED, last_error=error)
+
+    def mark_failed(self, note_number: str, error: str) -> None:
+        """Sending failed but can be retried: the note stays PENDING."""
+        self._update(note_number, DispatchStatus.PENDING, last_error=error)
+
+    def _update(self, note_number: str, status: DispatchStatus, **fields) -> None:
+        columns = ", ".join(f"{name} = ?" for name in fields)
+        columns = f", {columns}" if columns else ""
+        with self._connect() as conn:
+            conn.execute(
+                f"UPDATE delivery_notes SET status = ?, attempts = attempts + 1, "
+                f"updated_at = CURRENT_TIMESTAMP{columns} WHERE note_number = ?",
+                (status, *fields.values(), note_number),
+            )

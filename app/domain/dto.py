@@ -46,6 +46,12 @@ class ErrorResponse(BaseModel):
     message: str | None = None
 
 
+class ProvincesResponse(BaseModel):
+    """200 on GET /v1/provinces."""
+
+    provinces: list[str]
+
+
 class ShipmentSummary(BaseModel):
     tracking_id: str
     external_ref: str
