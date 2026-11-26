@@ -31,12 +31,14 @@ class ExpresoClient:
         api_key: str | None = None,
         max_attempts: int = 3,
         backoff_seconds: float = 0.5,
+        transport: httpx.BaseTransport | None = None,
     ):
         settings = get_settings()
         self._http = httpx.Client(
             base_url=base_url or settings.expreso_base_url,
             headers={"X-Api-Key": api_key or settings.expreso_api_key},
             timeout=10.0,
+            transport=transport,
         )
         self._max_attempts = max_attempts
         self._backoff_seconds = backoff_seconds
