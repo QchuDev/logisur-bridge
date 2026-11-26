@@ -13,7 +13,7 @@ Comparar por palabras contra el nombre canónico `expreso andino`, con una funci
 2. Ambos nombres deben tener la misma cantidad de palabras.
 3. Cada par de palabras coincide si es igual, o si la del export termina en `.` y es prefijo de la canónica (`exp.` ↔ `expreso`).
 
-Implementación: `src/logisur_bridge/carrier_matching.py` (`is_same_carrier`).
+Implementación: `app/carrier_matching.py` (`is_same_carrier`).
 
 ## Alternativas descartadas
 - **Similitud difusa** (`rapidfuzz`, `thefuzz`): agrega una dependencia y un umbral arbitrario, y no garantiza que `Exp. Andino` entre y `Cruz del Norte` no.
