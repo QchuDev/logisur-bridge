@@ -31,6 +31,14 @@ class DeliveryService(StrEnum):
     URGENT = "URGENTE"
 
 
+class DispatchStatus(StrEnum):
+    """State of a stored note with respect to the Expreso Andino API."""
+
+    PENDING = "PENDING"  # stored, not sent yet (or sending failed and can be retried)
+    SENT = "SENT"  # Expreso created the shipment; we have its tracking_id
+    REJECTED = "REJECTED"  # Expreso refused the data (422); retrying will not help
+
+
 # --- Input: export structure, no business rules -----------------------------
 
 class RecipientInput(BaseModel):

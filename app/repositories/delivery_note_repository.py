@@ -18,7 +18,12 @@ class DeliveryNoteRepository:
                 CREATE TABLE IF NOT EXISTS delivery_notes (
                     note_number TEXT PRIMARY KEY,
                     payload     TEXT NOT NULL,
-                    created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    status      TEXT NOT NULL DEFAULT 'PENDING',
+                    tracking_id TEXT,
+                    attempts    INTEGER NOT NULL DEFAULT 0,
+                    last_error  TEXT,
+                    created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 )
                 """
             )
