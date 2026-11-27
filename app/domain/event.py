@@ -18,7 +18,6 @@ class EventType(StrEnum):
     IGNORED = "IGNORED"  # not Expreso Andino
     INVALID = "INVALID"  # Expreso Andino but breaks a business rule
     DUPLICATE = "DUPLICATE"  # repeated inside the same submission
-    STORED = "STORED"  # legacy: removed together with the stored notes
     # What Expreso answered when creating the shipment
     SENT = "SENT"  # 201
     ALREADY_EXISTED = "ALREADY_EXISTED"  # 409

@@ -4,13 +4,10 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 
-from pydantic import BaseModel
-
-from app.domain.dto import ExpresoShipmentStatus
 from app.domain.event import Event, EventType, NewEvent
-from app.repositories.delivery_note_repository import DEFAULT_DB_PATH
+
+DEFAULT_DB_PATH = Path("data/logisur.db")
 
 REQUIRED_COLUMNS = {
     "id", "batch_id", "occurred_at", "type", "note_number",
@@ -88,35 +85,6 @@ class EventRepository:
                 "(batch_id, occurred_at, type, note_number, tracking_id, shipment_status, detail) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?)",
                 rows,
-            )
-
-    def add(
-        self,
-        batch_id: str,
-        type: EventType,
-        note_number: str | None = None,
-        detail: dict[str, Any] | BaseModel | None = None,
-        *,
-        tracking_id: str | None = None,
-        shipment_status: ExpresoShipmentStatus | None = None,
-    ) -> None:
-        """Records one event without checking its shape.
-
-        Legacy: the notes flow that still uses it goes away with the stored notes;
-        new code uses `add_many` with `NewEvent`.
-        """
-        if isinstance(detail, BaseModel):
-            detail = detail.model_dump(mode="json")
-        now = self._clock().astimezone(UTC).isoformat(timespec="milliseconds")
-        with self._connection() as conn:
-            conn.execute(
-                "INSERT INTO events "
-                "(batch_id, occurred_at, type, note_number, tracking_id, shipment_status, detail) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (
-                    batch_id, now, type, note_number, tracking_id, shipment_status,
-                    json.dumps(detail or {}, ensure_ascii=False),
-                ),
             )
 
     def list_by_batch(self, batch_id: str) -> list[Event]:

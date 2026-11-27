@@ -172,9 +172,3 @@ def test_an_old_events_table_is_reported_with_a_clear_message(tmp_path):
 
     with pytest.raises(RuntimeError, match="Delete the database"):
         EventRepository(path)
-
-
-def test_the_legacy_add_still_records_an_event(events):
-    events.add("b1", EventType.STORED, "R-1", {"x": 1})
-    [event] = events.list_by_batch("b1")
-    assert (event.type, event.note_number, event.detail) == (EventType.STORED, "R-1", {"x": 1})

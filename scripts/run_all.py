@@ -1,12 +1,14 @@
 """Runs the whole bridge with one command.
 
-Starts the Expreso Andino test API and the backend, loads the export, dispatches
-it to Expreso, prints the log of the batch and stops both servers.
+Starts the Expreso Andino test API and the backend, submits the export so its
+shipments are created in Expreso, prints the log of the batch and the status of
+the shipments, and stops both servers.
 
     uv run python scripts/run_all.py [--export PATH] [--fresh]
 
 --fresh deletes data/logisur.db first, so the run starts from an empty database.
-Server output goes to data/logs/.
+The Expreso test API forgets everything when it stops, so use it to get a clean
+picture. Server output goes to data/logs/.
 """
 import argparse
 import json
@@ -27,10 +29,11 @@ DB_PATH = ROOT / "data" / "logisur.db"
 LOG_DIR = ROOT / "data" / "logs"
 
 EVENT_ORDER = [
-    "IGNORED", "INVALID", "DUPLICATE", "STORED",
+    "IGNORED", "INVALID", "DUPLICATE",
     "SENT", "ALREADY_EXISTED", "REJECTED", "FAILED",
+    "STATUS_CHECKED", "STATUS_CHECK_FAILED",
 ]
-DETAILED = {"INVALID", "DUPLICATE", "ALREADY_EXISTED", "REJECTED", "FAILED"}
+DETAILED = {"INVALID", "DUPLICATE", "ALREADY_EXISTED", "REJECTED", "FAILED", "STATUS_CHECK_FAILED"}
 
 
 def port_in_use(port: int) -> bool:
@@ -70,11 +73,13 @@ def stop(process: subprocess.Popen) -> None:
 
 def describe(event: dict) -> str:
     detail = event["detail"]
-    if "errors" in detail:
+    if event["type"] == "INVALID":
         return "; ".join(f"{e['field']}: {e['message']}" for e in detail["errors"])
-    if "tracking_id" in detail:
-        return f"tracking_id {detail['tracking_id']}"
-    return detail.get("reason") or detail.get("error") or "already stored"
+    if event["type"] == "DUPLICATE":
+        return f"repeated, first at position {detail['first_position']}"
+    if event["type"] == "ALREADY_EXISTED":
+        return f"tracking_id {event['tracking_id']}"
+    return detail.get("error") or ""
 
 
 def print_log(report: dict) -> None:
@@ -87,14 +92,28 @@ def print_log(report: dict) -> None:
         events = by_type.get(type_)
         if not events:
             continue
-        print(f"  {type_:<16}{len(events)}")
+        print(f"  {type_:<20}{len(events)}")
         if type_ in DETAILED:
             for event in events:
-                print(f"      {event['note_number']}  {describe(event)}")
+                print(f"      {event['note_number'] or event['tracking_id']}  {describe(event)}")
         if type_ == "IGNORED":
             carriers = Counter(e["detail"]["carrier"].strip() for e in events)
             for carrier, count in carriers.most_common():
                 print(f"      {carrier}: {count}")
+
+
+def print_states(report: dict) -> None:
+    checked = [e for e in report["events"] if e["type"] == "STATUS_CHECKED"]
+    print("\n== Shipment status according to Expreso ==")
+    if not checked:
+        print("  (no shipment was checked)")
+        return
+    for status, count in Counter(e["shipment_status"] for e in checked).most_common():
+        print(f"  {status:<14}{count}")
+    for event in checked:
+        if event["shipment_status"] == "EXCEPTION":
+            eta = event["detail"]["response"]["estimated_delivery"]
+            print(f"      {event['note_number']}  {event['tracking_id']}  (estimated {eta})")
 
 
 def print_counts(title: str, body: dict) -> None:
@@ -102,51 +121,29 @@ def print_counts(title: str, body: dict) -> None:
     print(f"\n== {title} ==\n{counts}")
 
 
-def print_states(states: list[dict]) -> None:
-    print("\n== Shipment status according to Expreso ==")
-    by_status = Counter(s["status"] or "UNKNOWN" for s in states)
-    for status_, count in by_status.most_common():
-        print(f"  {status_:<12}{count}")
-    for state in states:
-        if state["status"] == "EXCEPTION":
-            print(f"      {state['note_number']}  {state['tracking_id']}  EXCEPTION"
-                  f" (estimated {state['estimated_delivery']})")
-        elif state["error"]:
-            print(f"      {state['note_number']}  could not be checked: {state['error']}")
-
-
 def run(backend: str, export: Path) -> int:
     notes = json.loads(export.read_text(encoding="utf-8"))
     with httpx.Client(base_url=backend, timeout=120) as http:
-        load = http.post("/delivery-notes", json=notes)
-        if load.status_code != 202:
-            print(f"Load failed: {load.status_code} {load.text[:300]}")
+        submit = http.post("/shipments", json=notes)
+        if submit.status_code != 200:
+            print(f"Submit failed: {submit.status_code} {submit.text[:300]}")
             return 1
-        batch_id = load.json()["batch_id"]
-        print_counts(f"Load ({export.name})", load.json())
+        result = submit.json()
+        print_counts(f"Submit ({export.name})", result)
 
-        dispatch = http.post("/delivery-notes/dispatch", params={"batch_id": batch_id})
-        exit_code = 0
-        if dispatch.status_code == 200:
-            print_counts("Dispatch to Expreso", dispatch.json())
-        else:
-            print(f"\nDispatch failed: {dispatch.status_code} {dispatch.text[:300]}")
-            exit_code = 1
+        report = http.get(f"/batches/{result['batch_id']}").json()
+        print_log(report)
+        print_states(report)
 
-        print_log(http.get(f"/batches/{batch_id}").json())
-
-        states = http.get("/delivery-notes/status")
-        if states.status_code == 200:
-            print_states(states.json())
-        else:
-            print(f"\nStatus query failed: {states.status_code} {states.text[:300]}")
-            exit_code = 1
-        return exit_code
+        if result["failed"]:
+            print(f"\n{result['failed']} note(s) failed: submit the export again to retry them.")
+            return 1
+        return 0
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--export", type=Path, default=DEFAULT_EXPORT, help="export JSON to load")
+    parser.add_argument("--export", type=Path, default=DEFAULT_EXPORT, help="export JSON to submit")
     parser.add_argument("--fresh", action="store_true", help="delete data/logisur.db first")
     parser.add_argument("--backend-port", type=int, default=8000)
     parser.add_argument("--expreso-port", type=int, default=9000)
@@ -159,9 +156,12 @@ def main() -> int:
     if not args.export.exists():
         print(f"Export not found: {args.export}")
         return 1
-    if args.fresh and DB_PATH.exists():
-        DB_PATH.unlink()
-        print(f"Deleted {DB_PATH.relative_to(ROOT)}")
+    if args.fresh:
+        for suffix in ("", "-wal", "-shm"):
+            path = Path(f"{DB_PATH}{suffix}")
+            if path.exists():
+                path.unlink()
+                print(f"Deleted {path.relative_to(ROOT)}")
 
     env = {
         **os.environ,

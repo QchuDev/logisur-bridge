@@ -4,8 +4,6 @@ from pathlib import Path
 import pytest
 
 from app.config import get_settings
-from app.domain.event import EventType
-from app.repositories.delivery_note_repository import DeliveryNoteRepository
 from app.repositories.event_repository import EventRepository
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -28,17 +26,5 @@ def sample_export() -> list[dict]:
 
 
 @pytest.fixture
-def repository(tmp_path) -> DeliveryNoteRepository:
-    return DeliveryNoteRepository(tmp_path / "test.db")
-
-
-@pytest.fixture
 def events(tmp_path) -> EventRepository:
     return EventRepository(tmp_path / "test.db")
-
-
-@pytest.fixture
-def batch_id(events) -> str:
-    """An open batch, as the load would have left it."""
-    events.add("batch-1", EventType.STORED, "R-00000000")
-    return "batch-1"

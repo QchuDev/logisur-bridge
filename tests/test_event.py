@@ -15,10 +15,10 @@ from app.domain.event import (
 CALL = ApiCallDetail(http_status=201, attempts=1)
 
 
-def test_every_event_type_has_a_detail_format_except_the_legacy_one():
+def test_every_event_type_has_a_detail_format():
     from app.domain.event import DETAIL_MODELS
 
-    assert set(EventType) - set(DETAIL_MODELS) == {EventType.STORED}
+    assert set(DETAIL_MODELS) == set(EventType)
 
 
 @pytest.mark.parametrize(
@@ -52,11 +52,6 @@ def test_valid_events_are_accepted(event):
 def test_detail_must_match_the_type():
     with pytest.raises(ValidationError, match="needs a detail"):
         NewEvent(type=EventType.IGNORED, detail=CALL)
-
-
-def test_legacy_type_cannot_be_created_with_the_new_model():
-    with pytest.raises(ValidationError):
-        NewEvent(type=EventType.STORED, detail=CALL)
 
 
 @pytest.mark.parametrize(

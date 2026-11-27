@@ -1,7 +1,7 @@
 """Delivery note (remito) schemas.
 
 - `DeliveryNoteInput`: what arrives from the LogiSur export. It only requires
-  the structure, so notes with bad data can still be stored.
+  the structure, so notes with bad data can still be recorded.
 - `DeliveryNote`: the clean, validated note, following the Expreso Andino API rules.
 
 The input models read the Spanish keys of the export through field aliases.
@@ -29,14 +29,6 @@ Number = Annotated[Decimal, BeforeValidator(_normalize_number)]
 class DeliveryService(StrEnum):
     NORMAL = "NORMAL"
     URGENT = "URGENTE"
-
-
-class DispatchStatus(StrEnum):
-    """State of a stored note with respect to the Expreso Andino API."""
-
-    PENDING = "PENDING"  # stored, not sent yet (or sending failed and can be retried)
-    SENT = "SENT"  # Expreso created the shipment; we have its tracking_id
-    REJECTED = "REJECTED"  # Expreso refused the data (422); retrying will not help
 
 
 # --- Input: export structure, no business rules -----------------------------
