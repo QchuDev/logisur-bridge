@@ -46,19 +46,44 @@ El estado de un remito guardado frente a Expreso: `PENDING`, `SENT` o `REJECTED`
 
 ## `app/domain/event.py`: los eventos
 
-`Event` es un hecho registrado: `id`, `batch_id`, `occurred_at`, `note_number` (vacío en el evento de cierre), `type` y `detail`.
+Un evento es un hecho registrado. Solo se agregan, nunca se modifican. Las columnas por las que se consulta son campos del evento, y el resto va en `detail`, cuyo formato depende del tipo.
 
-| Tipo | Cuándo | Contenido de `detail` |
+`Event` (lo que se lee): `id`, `batch_id`, `occurred_at` (fecha y hora en UTC), `type`, `note_number`, `tracking_id`, `shipment_status` y `detail`.
+
+`NewEvent` (lo que se registra): `type`, `detail`, `note_number`, `tracking_id` y `shipment_status`. Al crearlo comprueba que tenga la forma que exige su tipo:
+- El `detail` debe ser del modelo que corresponde al tipo.
+- `SENT`, `ALREADY_EXISTED`, `STATUS_CHECKED` y `STATUS_CHECK_FAILED` exigen `tracking_id`.
+- `STATUS_CHECKED` exige además `shipment_status` (`CREATED`, `IN_TRANSIT`, `DELIVERED` o `EXCEPTION`), y es el único que puede llevarlo.
+- `BATCH_FINISHED` no pertenece a ningún remito ni envío: no admite `note_number` ni `tracking_id`.
+
+### Tipos de evento
+| Tipo | Cuándo |
+| --- | --- |
+| `IGNORED` | El remito no es de Expreso Andino |
+| `INVALID` | Es de Andino pero rompe una regla |
+| `DUPLICATE` | Repetido dentro del mismo envío |
+| `SENT` | Expreso respondió `201` |
+| `ALREADY_EXISTED` | Expreso respondió `409` |
+| `REJECTED` | Expreso respondió `422`, o no se pudo mapear la provincia |
+| `FAILED` | Error de servidor o sin conexión tras los reintentos |
+| `STATUS_CHECKED` | La consulta de estado respondió `200` |
+| `STATUS_CHECK_FAILED` | La consulta de estado falló (`404`, error de servidor o sin conexión) |
+| `BATCH_FINISHED` | Cierra una operación |
+| `STORED` | Obsoleto: se eliminará junto con los remitos guardados |
+
+### Formato de `detail`
+| Modelo | Usado por | Campos |
 | --- | --- | --- |
-| `IGNORED` | El remito no es de Expreso Andino | `carrier` |
-| `INVALID` | Es de Andino pero rompe una regla | `errors` (campo y mensaje) y `raw` (el remito crudo) |
-| `DUPLICATE` | El número ya estaba guardado | vacío |
-| `STORED` | Se guardó como `PENDING` | vacío |
-| `SENT` | Expreso lo creó | `tracking_id` |
-| `ALREADY_EXISTED` | Expreso respondió `409` | `tracking_id` |
-| `REJECTED` | Expreso respondió `422`, o no se pudo mapear la provincia | `errors` o `reason` |
-| `FAILED` | Expreso siguió fallando tras los reintentos | `error` y `message` |
-| `BATCH_FINISHED` | Cierra el lote | conteos del lote |
+| `IgnoredDetail` | `IGNORED` | `carrier`: el transportista tal como vino en el export |
+| `InvalidDetail` | `INVALID` | `errors` (lista de `FieldError`: campo y mensaje) y `raw` (el remito crudo) |
+| `DuplicateDetail` | `DUPLICATE` | `first_position`: posición, desde 0, de la primera aparición |
+| `ApiCallDetail` | `SENT`, `ALREADY_EXISTED`, `REJECTED`, `FAILED`, `STATUS_CHECKED`, `STATUS_CHECK_FAILED` | `http_status` (vacío si no hubo respuesta), `attempts` (0 si no se llamó), `request` (lo que enviamos), `response` (lo que respondió Expreso, tal cual) y `error` (nuestra lectura de lo que falló) |
+| `BatchFinishedDetail` | `BATCH_FINISHED` | `operation` (`submit` o `refresh`) y `counts` |
+
+`ApiCallDetail` es el mismo para los seis eventos que implican una llamada a Expreso, así que la respuesta se guarda siempre con el mismo formato.
+
+### Estado actual de la migración
+El modelo nuevo está disponible, pero los servicios de carga y envío actuales todavía registran sus eventos con el método anterior (`EventRepository.add`, con `detail` como diccionario libre) y no usan `NewEvent` ni `ApiCallDetail`. Los tipos `STATUS_CHECKED` y `STATUS_CHECK_FAILED` aún no los emite nadie. Esto cambia cuando los remitos se envíen directo a Expreso.
 
 ## `app/domain/results.py`: lo que devuelven los servicios
 - `LoadResult`: `batch_id`, `received`, `other_carrier`, `invalid`, `duplicates`, `stored`.
