@@ -1,0 +1,1 @@
+Generalmente si trabajo con AI tengo una carpeta donde guardo contenidos como documento de refactor, guias del desarrollo y otros materiales especificos del proyecto
