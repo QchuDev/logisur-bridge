@@ -1,13 +1,14 @@
 import httpx
 import pytest
 
-from app.clients.expreso_client import ExpresoClient, ExpresoUnavailableError
+from app.clients.expreso_client import ExpresoClient
 from app.domain.dto import (
     DuplicateShipmentResponse,
     ErrorResponse,
     ShipmentCreatedResponse,
     ValidationErrorResponse,
 )
+from app.exceptions import ExpresoUnavailableError
 
 PAYLOAD = {"external_ref": "R-10000001"}
 

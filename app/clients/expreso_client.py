@@ -10,16 +10,13 @@ from app.domain.dto import (
     ShipmentCreatedResponse,
     ValidationErrorResponse,
 )
+from app.exceptions import ExpresoUnavailableError
 
 CreateShipmentResult = (
     ShipmentCreatedResponse | DuplicateShipmentResponse | ValidationErrorResponse | ErrorResponse
 )
 
 RETRYABLE_STATUS = {500, 503}
-
-
-class ExpresoUnavailableError(Exception):
-    """Expreso could not be reached or kept failing after the retries."""
 
 
 class ExpresoClient:

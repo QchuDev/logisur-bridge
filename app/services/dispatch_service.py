@@ -1,5 +1,3 @@
-from pydantic import BaseModel
-
 from app.clients.expreso_client import ExpresoClient
 from app.domain.dto import (
     DuplicateShipmentResponse,
@@ -7,53 +5,87 @@ from app.domain.dto import (
     ShipmentCreatedResponse,
     ValidationErrorResponse,
 )
+from app.domain.event import EventType
+from app.domain.results import DispatchResult
+from app.exceptions import BatchAlreadyFinishedError, BatchNotFoundError
 from app.repositories.delivery_note_repository import DeliveryNoteRepository
+from app.repositories.event_repository import EventRepository
 from app.transform import to_shipment_payload
 
 
-class DispatchResult(BaseModel):
-    pending: int = 0  # notes taken in this run
-    sent: int = 0  # created in Expreso
-    already_existed: int = 0  # Expreso already had it (409); counted as sent too
-    rejected: int = 0  # Expreso refused the data; will not be retried
-    failed: int = 0  # Expreso kept failing; stays pending for the next run
-
-
 class DispatchService:
-    def __init__(self, repository: DeliveryNoteRepository, client: ExpresoClient):
+    def __init__(
+        self,
+        repository: DeliveryNoteRepository,
+        client: ExpresoClient,
+        events: EventRepository,
+    ):
         self._repository = repository
         self._client = client
+        self._events = events
 
-    def dispatch(self) -> DispatchResult:
-        """Sends every PENDING note to Expreso and records what happened to each."""
+    def dispatch(self, batch_id: str) -> DispatchResult:
+        """Sends every PENDING note to Expreso, records an event for each and closes the batch.
+
+        Also takes notes left pending by earlier batches: their events belong to this one.
+        If Expreso cannot be reached at all, the batch stays open.
+        """
+        if not self._events.exists(batch_id):
+            raise BatchNotFoundError(batch_id)
+        if self._events.is_finished(batch_id):
+            raise BatchAlreadyFinishedError(batch_id)
+
         notes = self._repository.get_pending()
-        result = DispatchResult(pending=len(notes))
-        if not notes:
-            return result
-        provinces = self._client.get_provinces()
-        for note in notes:
-            try:
-                payload = to_shipment_payload(note, provinces)
-            except ValueError as exc:
-                self._repository.mark_rejected(note.note_number, str(exc))
-                result.rejected += 1
-                continue
+        result = DispatchResult(batch_id=batch_id, pending=len(notes))
+        if notes:
+            provinces = self._client.get_provinces()
+            for note in notes:
+                self._send(note, provinces, batch_id, result)
 
-            response = self._client.create_shipment(payload)
-            match response:
-                case ShipmentCreatedResponse():
-                    self._repository.mark_sent(note.note_number, response.tracking_id)
-                    result.sent += 1
-                case DuplicateShipmentResponse():
-                    # Created by an earlier run or by a request whose answer we lost.
-                    self._repository.mark_sent(note.note_number, response.tracking_id)
-                    result.sent += 1
-                    result.already_existed += 1
-                case ValidationErrorResponse():
-                    details = "; ".join(f"{d.field}: {d.message}" for d in response.details)
-                    self._repository.mark_rejected(note.note_number, details)
-                    result.rejected += 1
-                case ErrorResponse():
-                    self._repository.mark_failed(note.note_number, response.error)
-                    result.failed += 1
+        self._events.add(batch_id, EventType.BATCH_FINISHED, detail=self._events.counts(batch_id))
         return result
+
+    def _send(self, note, provinces, batch_id: str, result: DispatchResult) -> None:
+        number = note.note_number
+        try:
+            payload = to_shipment_payload(note, provinces)
+        except ValueError as exc:
+            self._repository.mark_rejected(number, str(exc))
+            self._events.add(batch_id, EventType.REJECTED, number, {"reason": str(exc)})
+            result.rejected += 1
+            return
+
+        response = self._client.create_shipment(payload)
+        match response:
+            case ShipmentCreatedResponse():
+                self._repository.mark_sent(number, response.tracking_id)
+                self._events.add(
+                    batch_id, EventType.SENT, number, {"tracking_id": response.tracking_id}
+                )
+                result.sent += 1
+            case DuplicateShipmentResponse():
+                # Created by an earlier run or by a request whose answer we lost.
+                self._repository.mark_sent(number, response.tracking_id)
+                self._events.add(
+                    batch_id,
+                    EventType.ALREADY_EXISTED,
+                    number,
+                    {"tracking_id": response.tracking_id},
+                )
+                result.sent += 1
+                result.already_existed += 1
+            case ValidationErrorResponse():
+                details = [d.model_dump() for d in response.details]
+                reason = "; ".join(f"{d['field']}: {d['message']}" for d in details)
+                self._repository.mark_rejected(number, reason)
+                self._events.add(batch_id, EventType.REJECTED, number, {"errors": details})
+                result.rejected += 1
+            case ErrorResponse():
+                self._repository.mark_failed(number, response.error)
+                self._events.add(
+                    batch_id,
+                    EventType.FAILED,
+                    number,
+                    {"error": response.error, "message": response.message},
+                )
+                result.failed += 1
