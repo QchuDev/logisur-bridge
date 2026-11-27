@@ -1,0 +1,37 @@
+# The backend and the Expreso Andino test API.
+#   docker compose up --build
+# The monitor (logisur-monitor) includes this file to start them as its dependencies.
+services:
+  expreso:
+    build:
+      context: .
+      dockerfile: docker/expreso.Dockerfile
+    ports:
+      - "${EXPRESO_PORT:-9000}:9000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('localhost', 9000), 2)"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  backend:
+    build: .
+    env_file:
+      - path: .env  # EXPRESO_API_KEY; copy .env.example to .env and fill it in
+        required: false
+    environment:
+      EXPRESO_BASE_URL: http://expreso:9000
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    # The database lives in memory: every start is clean, like the Expreso test API,
+    # which forgets everything when it stops.
+    tmpfs:
+      - /app/data
+    depends_on:
+      expreso:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/batches?limit=1', timeout=2)"]
+      interval: 2s
+      timeout: 3s
+      retries: 20

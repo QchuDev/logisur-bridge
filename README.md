@@ -6,6 +6,19 @@ Este repositorio es la **Parte 1** del challenge (el puente). La Parte 2 no est�
 
 ## Cómo correrlo
 
+### Con Docker (lo más simple)
+Requisitos: Docker con Compose 2.20 o superior.
+
+```
+cp .env.example .env        # y completar EXPRESO_API_KEY (la del kit: ver docs/consigna/caso-expreso-kit/API.md)
+docker compose up --build
+```
+
+Levanta la API de prueba de Expreso (puerto 9000) y el backend (puerto 8000, documentación en `http://localhost:8000/docs`). La base de datos vive en memoria, así que cada arranque empieza limpio, igual que la API de prueba de Expreso. Para levantar también la interfaz, usar el `docker compose up` de [logisur-monitor](https://github.com/QchuDev/logisur-monitor), que incluye este archivo.
+
+Si los puertos están ocupados, se cambian con `EXPRESO_PORT` y `BACKEND_PORT` (por ejemplo, `BACKEND_PORT=18000 docker compose up`).
+
+### Sin Docker
 Requisitos: [uv](https://docs.astral.sh/uv/) y Python 3.12 o superior (uv lo instala si falta).
 
 ```
