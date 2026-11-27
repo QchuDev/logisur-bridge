@@ -10,9 +10,10 @@ El puente recibe el export por una API propia. Es una aplicación, no una librer
 - Código en `app/`, sin `src/` ni `__init__.py`, y sin `[build-system]` en `pyproject.toml`. Se corre desde la raíz con `uv run uvicorn app.main:app --reload`.
 - Tres capas:
   - `controllers/`: recibe la petición y delega.
-  - `services/`: contiene la lógica de la carga.
-  - `repositories/`: guarda y consulta en SQLite (`data/logisur.db`).
-- El servicio recibe su repositorio por constructor. `get_service()` arma la cadena con `Depends` y `lru_cache`, y se puede reemplazar en pruebas con `dependency_overrides`.
+  - `services/`: contiene la lógica (hoy, `ShipmentService`).
+  - `repositories/`: guarda y consulta los eventos en SQLite (`data/logisur.db`).
+  - `clients/`: habla con la API de Expreso, detrás de la interfaz `ShipmentGateway`.
+- El servicio recibe sus dependencias por constructor. `get_shipment_service()` arma la cadena con `Depends` y `lru_cache`, y se puede reemplazar en pruebas con `dependency_overrides`.
 - SQLite con la librería estándar: no requiere instalar nada y permite consultas.
 - Las conexiones se abren por operación, para evitar problemas entre hilos.
 

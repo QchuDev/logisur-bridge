@@ -1,6 +1,6 @@
 # ADR-002 · Carga de remitos: filtrar, validar y guardar solo los válidos
 
-- Estado: aceptada
+- Estado: parcialmente reemplazada por [ADR-005](ADR-005-envio-directo-con-eventos.md). Siguen vigentes los dos esquemas (`DeliveryNoteInput` y `DeliveryNote`). Ya no se guardan los remitos válidos: se envían directo a Expreso y se registran como eventos.
 - Supuesto relacionado: [02 · Carga de remitos](../supuestos/02-carga-de-remitos.md)
 
 ## Contexto

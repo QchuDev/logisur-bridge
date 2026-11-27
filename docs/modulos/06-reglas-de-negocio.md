@@ -32,7 +32,7 @@ Devuelve el nombre exacto de la lista de provincias que dio Expreso. Compara sin
 
 El destino de cada alias también se busca en la lista de la API. Si no se reconoce la provincia, lanza `ValueError`.
 
-La lista de provincias **no se duplica en el código**: la lee el servicio de envío desde `GET /v1/provinces`.
+La lista de provincias **no se duplica en el código**: `ShipmentService` la lee de `GET /v1/provinces` una vez por envío.
 
 ### `to_shipment_payload(note, provinces)`
 Convierte un `DeliveryNote` en el cuerpo de `POST /v1/shipments`:
@@ -49,4 +49,4 @@ Convierte un `DeliveryNote` en el cuerpo de `POST /v1/shipments`:
 `volume_m3` no se envía, porque la API de Expreso no lo usa.
 
 ## Supuestos
-- `BA` se interpreta como la provincia de Buenos Aires. Las ciudades de CABA llegan como `CABA` o `Capital Federal`. Falta registrarlo en `docs/supuestos/`.
+- `BA` se interpreta como la provincia de Buenos Aires. Está registrado en [03 · Provincias del export](../supuestos/03-provincias-del-export.md).

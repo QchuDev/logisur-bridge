@@ -14,7 +14,7 @@ Hay dos esquemas, porque el export trae datos sucios y no conviene rechazarlos a
 `DeliveryNoteInput.to_delivery_note()` pasa de uno al otro y lanza `ValidationError` si no se cumplen las reglas.
 
 ### Nombres
-Los modelos usan nombres en inglés y leen las claves en español del export mediante alias.
+Los modelos usan nombres en inglés y leen las claves en español del export mediante alias. Aceptan las dos formas.
 
 | Export | Modelo |
 | --- | --- |
@@ -41,9 +41,6 @@ Los modelos usan nombres en inglés y leen las claves en español del export med
 
 Los importes son `Decimal`.
 
-### `DispatchStatus`
-El estado de un remito guardado frente a Expreso: `PENDING`, `SENT` o `REJECTED`.
-
 ## `app/domain/event.py`: los eventos
 
 Un evento es un hecho registrado. Solo se agregan, nunca se modifican. Las columnas por las que se consulta son campos del evento, y el resto va en `detail`, cuyo formato depende del tipo.
@@ -65,11 +62,10 @@ Un evento es un hecho registrado. Solo se agregan, nunca se modifican. Las colum
 | `SENT` | Expreso respondió `201` |
 | `ALREADY_EXISTED` | Expreso respondió `409` |
 | `REJECTED` | Expreso respondió `422`, o no se pudo mapear la provincia |
-| `FAILED` | Error de servidor o sin conexión tras los reintentos |
+| `FAILED` | Error de servidor o sin conexión tras los reintentos, o no se pudieron leer las provincias |
 | `STATUS_CHECKED` | La consulta de estado respondió `200` |
 | `STATUS_CHECK_FAILED` | La consulta de estado falló (`404`, error de servidor o sin conexión) |
 | `BATCH_FINISHED` | Cierra una operación |
-| `STORED` | Obsoleto: se eliminará junto con los remitos guardados |
 
 ### Formato de `detail`
 | Modelo | Usado por | Campos |
@@ -80,16 +76,11 @@ Un evento es un hecho registrado. Solo se agregan, nunca se modifican. Las colum
 | `ApiCallDetail` | `SENT`, `ALREADY_EXISTED`, `REJECTED`, `FAILED`, `STATUS_CHECKED`, `STATUS_CHECK_FAILED` | `http_status` (vacío si no hubo respuesta), `attempts` (0 si no se llamó), `request` (lo que enviamos), `response` (lo que respondió Expreso, tal cual) y `error` (nuestra lectura de lo que falló) |
 | `BatchFinishedDetail` | `BATCH_FINISHED` | `operation` (`submit` o `refresh`) y `counts` |
 
-`ApiCallDetail` es el mismo para los seis eventos que implican una llamada a Expreso, así que la respuesta se guarda siempre con el mismo formato.
+`ApiCallDetail` es el mismo para los seis eventos que implican una llamada a Expreso, así que la respuesta se guarda siempre con el mismo formato. `refresh` está previsto para una operación que todavía no existe: hoy solo se registra `submit`.
 
-### Estado actual de la migración
-El modelo nuevo está disponible, pero los servicios de carga y envío actuales todavía registran sus eventos con el método anterior (`EventRepository.add`, con `detail` como diccionario libre) y no usan `NewEvent` ni `ApiCallDetail`. Los tipos `STATUS_CHECKED` y `STATUS_CHECK_FAILED` aún no los emite nadie. Esto cambia cuando los remitos se envíen directo a Expreso.
-
-## `app/domain/results.py`: lo que devuelven los servicios
-- `LoadResult`: `batch_id`, `received`, `other_carrier`, `invalid`, `duplicates`, `stored`.
-- `DispatchResult`: `batch_id`, `pending`, `sent`, `already_existed`, `rejected`, `failed`. Un `already_existed` también cuenta dentro de `sent`.
+## `app/domain/results.py`: lo que devuelve la API
+- `SubmitResult`: `batch_id`, `received`, `ignored`, `invalid`, `duplicates`, `sent`, `already_existed`, `rejected`, `failed`. Se calcula a partir de los eventos del lote. `sent` cuenta los envíos que Expreso creó (`201`) y `already_existed` los que ya tenía (`409`).
 - `BatchReport`: el log de un lote (`GET /batches/{batch_id}`): `finished`, `counts` y la lista de `events`.
-- `ShipmentState`: el estado de un remito enviado según Expreso (`GET /delivery-notes/status`): `note_number`, `tracking_id`, `status`, `estimated_delivery` y `error`.
 
 ## `app/domain/dto.py`: respuestas de la API de Expreso
 Modelan lo que devuelve Expreso, según `API.md`.
@@ -101,9 +92,7 @@ Modelan lo que devuelve Expreso, según `API.md`.
 | `ValidationErrorResponse` (con `FieldError`) | `422`: lista de campos con su mensaje |
 | `ErrorResponse` | Cualquier otro error: `error` y `message` |
 | `ProvincesResponse` | `GET /v1/provinces` |
-| `ShipmentSearchResponse`, `ShipmentStatusResponse` | Consulta por referencia y estado de un envío (todavía no se usan) |
+| `ShipmentStatusResponse` | `GET /v1/shipments/{tracking_id}`: `status` (`ExpresoShipmentStatus`) y `estimated_delivery` |
+| `ShipmentSearchResponse` | Búsqueda por referencia (todavía no se usa) |
 
-## `app/exceptions.py`
-- `ExpresoUnavailableError`: no se pudo leer algo imprescindible de Expreso.
-- `BatchNotFoundError`: no hay eventos con ese `batch_id`.
-- `BatchAlreadyFinishedError`: el lote ya tiene su `BATCH_FINISHED`.
+`ApiResult` envuelve cualquiera de ellos con lo que se necesita para registrar la llamada: `body`, `http_status`, `attempts` y `raw`. Se explica en [05-cliente-expreso.md](05-cliente-expreso.md).
