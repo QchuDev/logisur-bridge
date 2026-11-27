@@ -39,3 +39,14 @@ Archivo: `app/services/dispatch_service.py`.
 **Por qué un `409` cuenta como enviado:** significa que Expreso ya tiene ese envío, por una corrida anterior o porque se perdió la respuesta de una petición que sí lo creó. Es el caso de `R-10000612`, que crea el envío pero responde `500`: el reintento recibe un `409` con el `tracking_id`.
 
 **Idempotencia:** solo se toman los `PENDING`. Un remito `SENT` o `REJECTED` no se vuelve a enviar.
+
+## `StatusService` (consulta de estado)
+Archivo: `app/services/status_service.py`.
+
+`list_states()` pregunta a Expreso dónde está cada remito ya enviado:
+
+1. Lee del repositorio los remitos `SENT` con su `tracking_id` (`get_sent()`).
+2. Por cada uno consulta `GET /v1/shipments/{tracking_id}` a través del cliente.
+3. Devuelve un `ShipmentState` por remito. Si Expreso no puede responder por uno, ese trae `error` y los demás se devuelven igual.
+
+Es de solo lectura: no escribe eventos ni cambia el estado de los remitos. Cada llamada consulta a Expreso en el momento, así que no hay historial de estados.

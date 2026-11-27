@@ -63,6 +63,8 @@ El estado de un remito guardado frente a Expreso: `PENDING`, `SENT` o `REJECTED`
 ## `app/domain/results.py`: lo que devuelven los servicios
 - `LoadResult`: `batch_id`, `received`, `other_carrier`, `invalid`, `duplicates`, `stored`.
 - `DispatchResult`: `batch_id`, `pending`, `sent`, `already_existed`, `rejected`, `failed`. Un `already_existed` también cuenta dentro de `sent`.
+- `BatchReport`: el log de un lote (`GET /batches/{batch_id}`): `finished`, `counts` y la lista de `events`.
+- `ShipmentState`: el estado de un remito enviado según Expreso (`GET /delivery-notes/status`): `note_number`, `tracking_id`, `status`, `estimated_delivery` y `error`.
 
 ## `app/domain/dto.py`: respuestas de la API de Expreso
 Modelan lo que devuelve Expreso, según `API.md`.

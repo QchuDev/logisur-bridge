@@ -12,6 +12,9 @@ Toma la URL base y la API key de `app/config.py`. La key se envía en el header 
 ### `get_provinces()`
 `GET /v1/provinces`. Devuelve la lista de provincias válidas. Si no se puede leer, lanza `ExpresoUnavailableError`.
 
+### `get_shipment_status(tracking_id)`
+`GET /v1/shipments/{tracking_id}`. Devuelve un `ShipmentStatusResponse` (`status` y `estimated_delivery`) o un `ErrorResponse` (por ejemplo `not_found`). Tampoco lanza excepciones por errores HTTP, y reintenta `500` y `503` igual que el resto.
+
 ### `create_shipment(payload)`
 `POST /v1/shipments`. **Nunca lanza excepciones por errores HTTP**: siempre devuelve un DTO.
 

@@ -3,8 +3,10 @@
 Recibe las peticiones HTTP, las pasa a los servicios y arma las dependencias. No tiene lógica de negocio.
 
 ## Archivos
-- `app/main.py`: crea la aplicación FastAPI y registra el router.
-- `app/controllers/delivery_notes_controller.py`: los endpoints y la construcción de dependencias.
+- `app/main.py`: crea la aplicación FastAPI y registra los routers.
+- `app/controllers/delivery_notes_controller.py`: los endpoints de carga y envío.
+- `app/controllers/batches_controller.py`: el endpoint de lectura del log de un lote.
+- `app/dependencies.py`: arma los repositorios, servicios y el cliente que usan los controllers.
 - `app/config.py`: la configuración.
 
 ## Endpoints
@@ -24,8 +26,18 @@ Envía a Expreso los remitos pendientes y cierra el lote.
 - **`502`:** no se pudo leer la lista de provincias de Expreso. El lote queda abierto y los remitos siguen pendientes.
 - **`422`:** falta el `batch_id`.
 
+### `GET /delivery-notes/status`
+Dónde está cada remito ya enviado, según Expreso. Solo lectura: consulta a Expreso en el momento y no guarda nada.
+- **Respuesta `200`:** lista de `ShipmentState`: `note_number`, `tracking_id`, `status` (`CREATED`, `IN_TRANSIT`, `DELIVERED` o `EXCEPTION`), `estimated_delivery` y `error`.
+- Si Expreso no puede responder por un remito, ese remito trae `error` y `status` vacío. Los demás se devuelven igual.
+
+### `GET /batches/{batch_id}`
+Devuelve el log de un lote. Solo lectura: los lotes y los eventos los escriben los servicios.
+- **Respuesta `200`:** un `BatchReport` con `finished` (si ya tiene su `BATCH_FINISHED`), `counts` (eventos por tipo, calculados) y `events` (todos, en orden).
+- **`404`:** el lote no existe.
+
 ## Dependencias
-FastAPI las arma con `Depends` en cada petición:
+FastAPI las arma con `Depends` en cada petición. Están en `app/dependencies.py`:
 
 ```
 get_repository ──────┐

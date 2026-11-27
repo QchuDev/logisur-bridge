@@ -49,3 +49,11 @@ export JSON
 ## Pruebas
 
 Están en `tests/`, un archivo por módulo. Se corren con `uv run pytest`. Ninguna usa la red ni el `.env` real.
+
+## Correr todo con un comando
+
+```
+uv run python scripts/run_all.py [--export RUTA] [--fresh]
+```
+
+`scripts/run_all.py` levanta la API de prueba de Expreso (puerto 9000) y el backend (puerto 8000), carga el export, lo envía a Expreso, imprime el log del lote y apaga los dos servidores. Con `--fresh` borra antes `data/logisur.db`. La salida de los servidores queda en `data/logs/`. Necesita el archivo `.env` con `EXPRESO_API_KEY` (modelo: `.env.example`).

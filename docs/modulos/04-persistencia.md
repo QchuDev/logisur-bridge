@@ -37,6 +37,7 @@ Archivo: `app/repositories/delivery_note_repository.py`.
 | `add(note)` | Guarda el remito como `PENDING`. Devuelve `False` si el número ya existía y no lo modifica. |
 | `count()` | Cantidad de remitos guardados. |
 | `get_pending()` | Remitos `PENDING`, en orden de carga. |
+| `get_sent()` | `(note_number, tracking_id)` de los remitos `SENT`, en orden de carga. |
 | `mark_sent(number, tracking_id)` | Pasa a `SENT` y guarda el `tracking_id`. |
 | `mark_rejected(number, error)` | Pasa a `REJECTED` con el motivo. |
 | `mark_failed(number, error)` | Sigue `PENDING`; guarda el motivo. |
