@@ -1,4 +1,5 @@
 from app.domain.delivery_note import DeliveryNote, DeliveryNoteInput
+from app.domain.dto import ApiResult
 
 PROVINCES = [
     "Buenos Aires", "Ciudad Autónoma de Buenos Aires", "Córdoba", "Entre Ríos",
@@ -40,3 +41,8 @@ def make_input(**changes) -> DeliveryNoteInput:
 
 def make_note(**changes) -> DeliveryNote:
     return make_input(**changes).to_delivery_note()
+
+
+def api_result(body, http_status: int | None = 200, attempts: int = 1, raw=None) -> ApiResult:
+    """What a fake gateway returns: a body with a plausible call around it."""
+    return ApiResult(body=body, http_status=http_status, attempts=attempts, raw=raw)

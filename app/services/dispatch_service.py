@@ -1,15 +1,20 @@
-from app.clients.expreso_client import ExpresoClient
 from app.domain.dto import (
     DuplicateShipmentResponse,
     ErrorResponse,
+    ProvincesResponse,
     ShipmentCreatedResponse,
     ValidationErrorResponse,
 )
 from app.domain.event import EventType
 from app.domain.results import DispatchResult
-from app.exceptions import BatchAlreadyFinishedError, BatchNotFoundError
+from app.exceptions import (
+    BatchAlreadyFinishedError,
+    BatchNotFoundError,
+    ExpresoUnavailableError,
+)
 from app.repositories.delivery_note_repository import DeliveryNoteRepository
 from app.repositories.event_repository import EventRepository
+from app.services.ports import ShipmentGateway
 from app.transform import to_shipment_payload
 
 
@@ -17,12 +22,18 @@ class DispatchService:
     def __init__(
         self,
         repository: DeliveryNoteRepository,
-        client: ExpresoClient,
+        client: ShipmentGateway,
         events: EventRepository,
     ):
         self._repository = repository
         self._client = client
         self._events = events
+
+    def _read_provinces(self) -> list[str]:
+        body = self._client.get_provinces().body
+        if not isinstance(body, ProvincesResponse):
+            raise ExpresoUnavailableError(f"cannot read provinces: {body.error}")
+        return body.provinces
 
     def dispatch(self, batch_id: str) -> DispatchResult:
         """Sends every PENDING note to Expreso, records an event for each and closes the batch.
@@ -38,7 +49,7 @@ class DispatchService:
         notes = self._repository.get_pending()
         result = DispatchResult(batch_id=batch_id, pending=len(notes))
         if notes:
-            provinces = self._client.get_provinces()
+            provinces = self._read_provinces()
             for note in notes:
                 self._send(note, provinces, batch_id, result)
 
@@ -55,7 +66,7 @@ class DispatchService:
             result.rejected += 1
             return
 
-        response = self._client.create_shipment(payload)
+        response = self._client.create_shipment(payload).body
         match response:
             case ShipmentCreatedResponse():
                 self._repository.mark_sent(number, response.tracking_id)

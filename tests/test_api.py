@@ -12,38 +12,40 @@ from app.dependencies import (
 from app.domain.dto import (
     ErrorResponse,
     ExpresoShipmentStatus,
+    ProvincesResponse,
     ShipmentCreatedResponse,
     ShipmentStatusResponse,
 )
 from app.domain.event import EventType
-from app.exceptions import ExpresoUnavailableError
 from app.main import app
 from app.services.dispatch_service import DispatchService
 from app.services.status_service import StatusService
-from tests.helpers import PROVINCES, raw_note
+from tests.helpers import PROVINCES, api_result, raw_note
 
 
 class FakeExpresoClient:
     def __init__(self, unavailable: bool = False):
         self.unavailable = unavailable
 
-    def get_provinces(self) -> list[str]:
+    def get_provinces(self):
         if self.unavailable:
-            raise ExpresoUnavailableError("cannot read provinces: connection_error")
-        return PROVINCES
+            return api_result(ErrorResponse(error="connection_error"), http_status=None, attempts=3)
+        return api_result(ProvincesResponse(provinces=PROVINCES))
 
     def create_shipment(self, payload: dict):
         ref = payload["external_ref"]
-        return ShipmentCreatedResponse(tracking_id=f"AND-{ref}", external_ref=ref)
+        return api_result(ShipmentCreatedResponse(tracking_id=f"AND-{ref}", external_ref=ref))
 
     def get_shipment_status(self, tracking_id: str):
         if tracking_id == "AND-R-10000466":
-            return ErrorResponse(error="not_found")
-        return ShipmentStatusResponse(
-            tracking_id=tracking_id,
-            external_ref=tracking_id.removeprefix("AND-"),
-            status=ExpresoShipmentStatus.IN_TRANSIT,
-            estimated_delivery=date(2026, 10, 2),
+            return api_result(ErrorResponse(error="not_found"), http_status=404)
+        return api_result(
+            ShipmentStatusResponse(
+                tracking_id=tracking_id,
+                external_ref=tracking_id.removeprefix("AND-"),
+                status=ExpresoShipmentStatus.IN_TRANSIT,
+                estimated_delivery=date(2026, 10, 2),
+            )
         )
 
 

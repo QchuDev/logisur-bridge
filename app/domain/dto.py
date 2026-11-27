@@ -1,4 +1,5 @@
 """DTOs for the responses of the Expreso Andino API (see docs/consigna/caso-expreso-kit/API.md)."""
+from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
 
@@ -70,3 +71,17 @@ class ShipmentStatusResponse(BaseModel):
     external_ref: str
     status: ExpresoShipmentStatus
     estimated_delivery: date
+
+
+@dataclass(frozen=True)
+class ApiResult[T]:
+    """What a call to Expreso produced: the interpreted body and how the call went.
+
+    `http_status` and `raw` are what gets recorded in the events, so the answer of
+    Expreso is kept exactly as it came.
+    """
+
+    body: T
+    http_status: int | None  # None if there was no response
+    attempts: int  # how many requests were made, retries included
+    raw: dict | None  # the JSON body as Expreso sent it, None if there was none

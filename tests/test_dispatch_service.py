@@ -4,6 +4,7 @@ from app.domain.dto import (
     DuplicateShipmentResponse,
     ErrorResponse,
     FieldError,
+    ProvincesResponse,
     ShipmentCreatedResponse,
     ValidationErrorResponse,
 )
@@ -14,7 +15,7 @@ from app.exceptions import (
     ExpresoUnavailableError,
 )
 from app.services.dispatch_service import DispatchService
-from tests.helpers import PROVINCES, make_note
+from tests.helpers import PROVINCES, api_result, make_note
 
 
 class FakeExpresoClient:
@@ -25,13 +26,13 @@ class FakeExpresoClient:
         self.provinces_calls = 0
         self.payloads: list[dict] = []
 
-    def get_provinces(self) -> list[str]:
+    def get_provinces(self):
         self.provinces_calls += 1
-        return PROVINCES
+        return api_result(ProvincesResponse(provinces=PROVINCES))
 
     def create_shipment(self, payload: dict):
         self.payloads.append(payload)
-        return self.responses[payload["external_ref"]]
+        return api_result(self.responses[payload["external_ref"]])
 
 
 def created(ref: str) -> ShipmentCreatedResponse:
@@ -234,7 +235,7 @@ def test_a_finished_batch_cannot_be_dispatched_again(repository, events, batch_i
 def test_the_batch_stays_open_if_expreso_cannot_be_reached(repository, events, batch_id):
     class Down(FakeExpresoClient):
         def get_provinces(self):
-            raise ExpresoUnavailableError("down")
+            return api_result(ErrorResponse(error="connection_error"), http_status=None, attempts=3)
 
     repository.add(make_note())
 

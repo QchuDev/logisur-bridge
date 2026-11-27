@@ -1,9 +1,13 @@
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 
 import httpx
+from pydantic import ValidationError
 
 from app.config import get_settings
 from app.domain.dto import (
+    ApiResult,
     DuplicateShipmentResponse,
     ErrorResponse,
     ProvincesResponse,
@@ -11,17 +15,27 @@ from app.domain.dto import (
     ShipmentStatusResponse,
     ValidationErrorResponse,
 )
-from app.exceptions import ExpresoUnavailableError
-
-CreateShipmentResult = (
-    ShipmentCreatedResponse | DuplicateShipmentResponse | ValidationErrorResponse | ErrorResponse
-)
+from app.services.ports import CreateShipmentBody
 
 RETRYABLE_STATUS = {500, 503}
 
 
+@dataclass(frozen=True)
+class _Sent:
+    """The outcome of sending a request, retries included."""
+
+    response: httpx.Response | None  # the last response, None if the last attempt had none
+    error: ErrorResponse | None  # set when there was no response
+    attempts: int
+
+
 class ExpresoClient:
-    """HTTP client of the Expreso Andino API. Retries server errors with backoff."""
+    """HTTP client of the Expreso Andino API. Implements `ShipmentGateway`.
+
+    Retries 500, 503 and connection errors with backoff. No method raises for an
+    HTTP error: the interpreted body, the HTTP status, the attempts and the raw
+    answer come back in an `ApiResult`.
+    """
 
     def __init__(
         self,
@@ -41,67 +55,83 @@ class ExpresoClient:
         self._max_attempts = max_attempts
         self._backoff_seconds = backoff_seconds
 
-    def get_provinces(self) -> list[str]:
-        """GET /v1/provinces. Raises ExpresoUnavailableError if it cannot be read."""
-        response = self._send("GET", "/v1/provinces")
-        if isinstance(response, ErrorResponse) or response.status_code != 200:
-            error = response.error if isinstance(response, ErrorResponse) else response.text[:200]
-            raise ExpresoUnavailableError(f"cannot read provinces: {error}")
-        return ProvincesResponse.model_validate(response.json()).provinces
+    def get_provinces(self) -> ApiResult[ProvincesResponse | ErrorResponse]:
+        """GET /v1/provinces."""
+        sent = self._send("GET", "/v1/provinces")
+        return self._to_result(sent, self._parse_provinces)
 
-    def get_shipment_status(self, tracking_id: str) -> ShipmentStatusResponse | ErrorResponse:
-        """GET /v1/shipments/{tracking_id}. Never raises for HTTP errors."""
-        response = self._send("GET", f"/v1/shipments/{tracking_id}")
-        if isinstance(response, ErrorResponse):
-            return response
-        body = self._json(response)
-        if isinstance(body, ErrorResponse):
-            return body
-        if response.status_code == 200:
-            return ShipmentStatusResponse.model_validate(body)
-        return ErrorResponse.model_validate(body)
+    def create_shipment(self, payload: dict) -> ApiResult[CreateShipmentBody]:
+        """POST /v1/shipments."""
+        sent = self._send("POST", "/v1/shipments", json=payload)
+        return self._to_result(sent, self._parse_created)
 
-    def create_shipment(self, payload: dict) -> CreateShipmentResult:
-        """POST /v1/shipments. Always returns a DTO, never raises for HTTP errors."""
-        response = self._send("POST", "/v1/shipments", json=payload)
-        if isinstance(response, ErrorResponse):
-            return response
-        return self._parse(response)
+    def get_shipment_status(
+        self, tracking_id: str
+    ) -> ApiResult[ShipmentStatusResponse | ErrorResponse]:
+        """GET /v1/shipments/{tracking_id}."""
+        sent = self._send("GET", f"/v1/shipments/{tracking_id}")
+        return self._to_result(sent, self._parse_status)
 
-    def _send(self, method: str, path: str, **kwargs) -> httpx.Response | ErrorResponse:
-        """Sends the request, retrying 500, 503 and connection errors with backoff.
+    # --- sending -------------------------------------------------------------
 
-        Returns the last response, or an ErrorResponse if there was none.
-        """
-        result: httpx.Response | ErrorResponse = ErrorResponse(error="no_attempt")
+    def _send(self, method: str, path: str, **kwargs) -> _Sent:
+        response: httpx.Response | None = None
+        error: ErrorResponse | None = ErrorResponse(error="no_attempt")
+        attempts = 0
         for attempt in range(self._max_attempts):
             if attempt:
                 time.sleep(self._backoff_seconds * 2 ** (attempt - 1))
+            attempts += 1
             try:
-                result = self._http.request(method, path, **kwargs)
+                response = self._http.request(method, path, **kwargs)
             except httpx.HTTPError as exc:
-                result = ErrorResponse(error="connection_error", message=str(exc))
+                response = None
+                error = ErrorResponse(error="connection_error", message=str(exc))
                 continue
-            if result.status_code not in RETRYABLE_STATUS:
-                return result
-        return result
+            error = None
+            if response.status_code not in RETRYABLE_STATUS:
+                break
+        return _Sent(response=response, error=error, attempts=attempts)
+
+    # --- reading the answer --------------------------------------------------
 
     @staticmethod
-    def _json(response: httpx.Response) -> dict | ErrorResponse:
+    def _to_result[T](sent: _Sent, parse: Callable[[int, dict], T]) -> ApiResult[T | ErrorResponse]:
+        if sent.response is None:
+            return ApiResult(body=sent.error, http_status=None, attempts=sent.attempts, raw=None)
+
+        status = sent.response.status_code
         try:
-            return response.json()
+            raw = sent.response.json()
         except ValueError:
-            return ErrorResponse(error=f"http_{response.status_code}", message=response.text[:200])
+            body = ErrorResponse(error=f"http_{status}", message=sent.response.text[:200])
+            return ApiResult(body=body, http_status=status, attempts=sent.attempts, raw=None)
+
+        raw = raw if isinstance(raw, dict) else None
+        try:
+            body = parse(status, raw or {})
+        except ValidationError as exc:
+            body = ErrorResponse(error="unexpected_response", message=str(exc)[:200])
+        return ApiResult(body=body, http_status=status, attempts=sent.attempts, raw=raw)
 
     @staticmethod
-    def _parse(response: httpx.Response) -> CreateShipmentResult:
-        body = ExpresoClient._json(response)
-        if isinstance(body, ErrorResponse):
-            return body
-        if response.status_code == 201:
+    def _parse_provinces(status: int, body: dict) -> ProvincesResponse | ErrorResponse:
+        if status == 200:
+            return ProvincesResponse.model_validate(body)
+        return ErrorResponse.model_validate(body)
+
+    @staticmethod
+    def _parse_created(status: int, body: dict) -> CreateShipmentBody:
+        if status == 201:
             return ShipmentCreatedResponse.model_validate(body)
-        if response.status_code == 409:
+        if status == 409:
             return DuplicateShipmentResponse.model_validate(body)
-        if response.status_code == 422:
+        if status == 422:
             return ValidationErrorResponse.model_validate(body)
+        return ErrorResponse.model_validate(body)
+
+    @staticmethod
+    def _parse_status(status: int, body: dict) -> ShipmentStatusResponse | ErrorResponse:
+        if status == 200:
+            return ShipmentStatusResponse.model_validate(body)
         return ErrorResponse.model_validate(body)

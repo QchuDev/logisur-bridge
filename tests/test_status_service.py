@@ -2,7 +2,7 @@ from datetime import date
 
 from app.domain.dto import ErrorResponse, ExpresoShipmentStatus, ShipmentStatusResponse
 from app.services.status_service import StatusService
-from tests.helpers import make_note
+from tests.helpers import api_result, make_note
 
 
 class FakeExpresoClient:
@@ -12,7 +12,7 @@ class FakeExpresoClient:
 
     def get_shipment_status(self, tracking_id: str):
         self.asked.append(tracking_id)
-        return self.answers[tracking_id]
+        return api_result(self.answers[tracking_id])
 
 
 def in_transit(tracking_id: str) -> ShipmentStatusResponse:
