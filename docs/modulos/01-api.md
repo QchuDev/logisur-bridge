@@ -19,6 +19,23 @@ Crea en Expreso Andino los envíos de una lista de remitos.
 
 La petición es síncrona: responde cuando todos los remitos se procesaron. Un fallo de Expreso no la hace fallar: queda registrado como evento `FAILED` y se cuenta en `failed`.
 
+### `GET /shipments`
+El estado actual de cada envío: el último `STATUS_CHECKED` de cada `tracking_id`, del más nuevo al más viejo.
+- **Parámetro opcional:** `status` (`CREATED`, `IN_TRANSIT`, `DELIVERED` o `EXCEPTION`).
+- **Respuesta `200`:** lista con `note_number`, `tracking_id`, `status`, `estimated_delivery` y `checked_at`.
+
+### `POST /shipments/refresh`
+Vuelve a consultar a Expreso el estado de todos los envíos que se sabe que existen (eventos `SENT` y `ALREADY_EXISTED`), registra un `STATUS_CHECKED` o `STATUS_CHECK_FAILED` por cada uno y cierra el lote con `operation="refresh"`. Se conserva la historia: el estado anterior sigue en sus eventos.
+- **Respuesta `200`:** `batch_id`, `checked` y `failed`.
+
+### `GET /events`
+Eventos de todos los lotes, del más nuevo al más viejo.
+- **Filtros opcionales:** `type`, `batch_id`, `note_number` y `tracking_id`. Si se dan varios, deben cumplirse todos.
+- **Paginación:** `limit` (1 a 500, por defecto 100) y `offset`.
+
+### `GET /batches`
+Los últimos lotes con su `started_at`, si terminaron, su `operation` (`submit` o `refresh`) y sus conteos. Parámetro opcional `limit` (1 a 200, por defecto 50).
+
 ### `GET /batches/{batch_id}`
 Devuelve el log de un lote. Solo lectura: los eventos los escribe el servicio.
 - **Respuesta `200`:** un `BatchReport` con `finished` (si ya tiene su `BATCH_FINISHED`), `counts` (eventos por tipo, calculados) y `events` (todos, en orden).

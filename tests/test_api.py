@@ -1,25 +1,5 @@
-import pytest
-from fastapi.testclient import TestClient
 
-from app.dependencies import get_event_repository, get_shipment_service
-from app.main import app
-from app.services.shipment_service import ShipmentService
-from tests.fakes import FakeGateway
 from tests.helpers import raw_note
-
-
-@pytest.fixture
-def gateway() -> FakeGateway:
-    return FakeGateway()
-
-
-@pytest.fixture
-def client(events, gateway):
-    app.dependency_overrides[get_event_repository] = lambda: events
-    app.dependency_overrides[get_shipment_service] = lambda: ShipmentService(gateway, events)
-    yield TestClient(app)
-    app.dependency_overrides.clear()
-
 
 # --- POST /shipments -------------------------------------------------------------
 

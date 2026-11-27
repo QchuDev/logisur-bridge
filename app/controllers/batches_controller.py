@@ -1,12 +1,21 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.dependencies import get_event_repository
-from app.domain.results import BatchReport
+from app.domain.results import BatchReport, BatchSummary
 from app.repositories.event_repository import EventRepository
 
 router = APIRouter(prefix="/batches", tags=["batches"])
+
+
+@router.get("")
+def list_batches(
+    events: Annotated[EventRepository, Depends(get_event_repository)],
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> list[BatchSummary]:
+    """The latest batches with their counts, newest first."""
+    return [BatchSummary(**batch) for batch in events.list_batches(limit)]
 
 
 @router.get("/{batch_id}")

@@ -22,7 +22,7 @@ from app.domain.event import (
     InvalidDetail,
     NewEvent,
 )
-from app.domain.results import SubmitResult
+from app.domain.results import RefreshResult, SubmitResult
 from app.repositories.event_repository import EventRepository
 from app.services.ports import ShipmentGateway
 from app.transform import to_shipment_payload
@@ -79,6 +79,33 @@ class ShipmentService:
             ],
         )
         return SubmitResult.from_counts(batch_id, received=len(inputs), counts=counts)
+
+    # --- one note ------------------------------------------------------------
+
+    def refresh(self) -> RefreshResult:
+        """Asks Expreso again for the status of every shipment it is known to have.
+
+        Records a STATUS_CHECKED (or STATUS_CHECK_FAILED) event for each and closes the batch.
+        """
+        batch_id = uuid.uuid4().hex
+        for tracking_id, note_number in self._events.known_shipments():
+            self._events.add_many(batch_id, [self._check_status(note_number, tracking_id)])
+
+        counts = self._events.counts(batch_id)
+        self._events.add_many(
+            batch_id,
+            [
+                NewEvent(
+                    type=EventType.BATCH_FINISHED,
+                    detail=BatchFinishedDetail(operation="refresh", counts=counts),
+                )
+            ],
+        )
+        return RefreshResult(
+            batch_id=batch_id,
+            checked=counts.get(EventType.STATUS_CHECKED, 0),
+            failed=counts.get(EventType.STATUS_CHECK_FAILED, 0),
+        )
 
     # --- one note ------------------------------------------------------------
 

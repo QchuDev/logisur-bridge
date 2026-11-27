@@ -2,9 +2,14 @@ import json
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app.config import get_settings
+from app.dependencies import get_event_repository, get_shipment_service
+from app.main import app
 from app.repositories.event_repository import EventRepository
+from app.services.shipment_service import ShipmentService
+from tests.fakes import FakeGateway
 
 ROOT = Path(__file__).resolve().parent.parent
 SAMPLE_EXPORT = ROOT / "docs" / "consigna" / "caso-expreso-kit" / "remitos_2026-09-30.json"
@@ -28,3 +33,17 @@ def sample_export() -> list[dict]:
 @pytest.fixture
 def events(tmp_path) -> EventRepository:
     return EventRepository(tmp_path / "test.db")
+
+
+@pytest.fixture
+def gateway() -> FakeGateway:
+    return FakeGateway()
+
+
+@pytest.fixture
+def client(events, gateway):
+    """The API with a temporary database and a fake Expreso."""
+    app.dependency_overrides[get_event_repository] = lambda: events
+    app.dependency_overrides[get_shipment_service] = lambda: ShipmentService(gateway, events)
+    yield TestClient(app)
+    app.dependency_overrides.clear()
