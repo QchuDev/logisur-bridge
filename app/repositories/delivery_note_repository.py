@@ -53,6 +53,15 @@ class DeliveryNoteRepository:
             ).fetchall()
         return [DeliveryNote.model_validate_json(row[0]) for row in rows]
 
+    def get_sent(self) -> list[tuple[str, str]]:
+        """(note_number, tracking_id) of the notes Expreso already has, in load order."""
+        with self._connect() as conn:
+            return conn.execute(
+                "SELECT note_number, tracking_id FROM delivery_notes "
+                "WHERE status = ? AND tracking_id IS NOT NULL ORDER BY created_at, rowid",
+                (DispatchStatus.SENT,),
+            ).fetchall()
+
     def mark_sent(self, note_number: str, tracking_id: str) -> None:
         self._update(note_number, DispatchStatus.SENT, tracking_id=tracking_id, last_error=None)
 

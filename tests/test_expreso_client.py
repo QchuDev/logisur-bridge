@@ -5,7 +5,9 @@ from app.clients.expreso_client import ExpresoClient
 from app.domain.dto import (
     DuplicateShipmentResponse,
     ErrorResponse,
+    ExpresoShipmentStatus,
     ShipmentCreatedResponse,
+    ShipmentStatusResponse,
     ValidationErrorResponse,
 )
 from app.exceptions import ExpresoUnavailableError
@@ -147,3 +149,43 @@ def test_get_provinces_raises_when_expreso_is_unavailable():
 
     with pytest.raises(ExpresoUnavailableError):
         client.get_provinces()
+
+
+# --- GET /v1/shipments/{tracking_id} -------------------------------------------
+
+STATUS_BODY = {
+    "tracking_id": "AND1",
+    "external_ref": "R-10000001",
+    "status": "IN_TRANSIT",
+    "estimated_delivery": "2026-10-02",
+}
+
+
+def test_get_shipment_status():
+    client, requests = make_client(lambda r, n: httpx.Response(200, json=STATUS_BODY))
+
+    result = client.get_shipment_status("AND1")
+
+    assert isinstance(result, ShipmentStatusResponse)
+    assert result.status == ExpresoShipmentStatus.IN_TRANSIT
+    assert result.estimated_delivery.isoformat() == "2026-10-02"
+    assert str(requests[0].url) == "http://expreso.test/v1/shipments/AND1"
+
+
+def test_unknown_tracking_id_is_an_error_and_not_retried():
+    client, requests = make_client(lambda r, n: httpx.Response(404, json={"error": "not_found"}))
+
+    assert client.get_shipment_status("AND404") == ErrorResponse(error="not_found")
+    assert len(requests) == 1
+
+
+def test_status_query_retries_503():
+    def handler(request, n):
+        if n == 1:
+            return httpx.Response(503, json={"error": "service_unavailable"})
+        return httpx.Response(200, json=STATUS_BODY)
+
+    client, requests = make_client(handler)
+
+    assert isinstance(client.get_shipment_status("AND1"), ShipmentStatusResponse)
+    assert len(requests) == 2

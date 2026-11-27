@@ -8,6 +8,7 @@ from app.domain.dto import (
     ErrorResponse,
     ProvincesResponse,
     ShipmentCreatedResponse,
+    ShipmentStatusResponse,
     ValidationErrorResponse,
 )
 from app.exceptions import ExpresoUnavailableError
@@ -48,6 +49,18 @@ class ExpresoClient:
             raise ExpresoUnavailableError(f"cannot read provinces: {error}")
         return ProvincesResponse.model_validate(response.json()).provinces
 
+    def get_shipment_status(self, tracking_id: str) -> ShipmentStatusResponse | ErrorResponse:
+        """GET /v1/shipments/{tracking_id}. Never raises for HTTP errors."""
+        response = self._send("GET", f"/v1/shipments/{tracking_id}")
+        if isinstance(response, ErrorResponse):
+            return response
+        body = self._json(response)
+        if isinstance(body, ErrorResponse):
+            return body
+        if response.status_code == 200:
+            return ShipmentStatusResponse.model_validate(body)
+        return ErrorResponse.model_validate(body)
+
     def create_shipment(self, payload: dict) -> CreateShipmentResult:
         """POST /v1/shipments. Always returns a DTO, never raises for HTTP errors."""
         response = self._send("POST", "/v1/shipments", json=payload)
@@ -74,11 +87,17 @@ class ExpresoClient:
         return result
 
     @staticmethod
-    def _parse(response: httpx.Response) -> CreateShipmentResult:
+    def _json(response: httpx.Response) -> dict | ErrorResponse:
         try:
-            body = response.json()
+            return response.json()
         except ValueError:
             return ErrorResponse(error=f"http_{response.status_code}", message=response.text[:200])
+
+    @staticmethod
+    def _parse(response: httpx.Response) -> CreateShipmentResult:
+        body = ExpresoClient._json(response)
+        if isinstance(body, ErrorResponse):
+            return body
         if response.status_code == 201:
             return ShipmentCreatedResponse.model_validate(body)
         if response.status_code == 409:

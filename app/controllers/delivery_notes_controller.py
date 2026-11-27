@@ -1,46 +1,20 @@
-from functools import lru_cache
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from app.clients.expreso_client import ExpresoClient
+from app.dependencies import get_dispatch_service, get_service, get_status_service
 from app.domain.delivery_note import DeliveryNoteInput
-from app.domain.results import DispatchResult, LoadResult
+from app.domain.results import DispatchResult, LoadResult, ShipmentState
 from app.exceptions import (
     BatchAlreadyFinishedError,
     BatchNotFoundError,
     ExpresoUnavailableError,
 )
-from app.repositories.delivery_note_repository import DeliveryNoteRepository
-from app.repositories.event_repository import EventRepository
 from app.services.delivery_note_service import DeliveryNoteService
 from app.services.dispatch_service import DispatchService
+from app.services.status_service import StatusService
 
 router = APIRouter(prefix="/delivery-notes", tags=["delivery-notes"])
-
-
-@lru_cache
-def get_repository() -> DeliveryNoteRepository:
-    return DeliveryNoteRepository()
-
-
-@lru_cache
-def get_event_repository() -> EventRepository:
-    return EventRepository()
-
-
-def get_service(
-    repository: Annotated[DeliveryNoteRepository, Depends(get_repository)],
-    events: Annotated[EventRepository, Depends(get_event_repository)],
-) -> DeliveryNoteService:
-    return DeliveryNoteService(repository, events)
-
-
-def get_dispatch_service(
-    repository: Annotated[DeliveryNoteRepository, Depends(get_repository)],
-    events: Annotated[EventRepository, Depends(get_event_repository)],
-) -> DispatchService:
-    return DispatchService(repository, ExpresoClient(), events)
 
 
 @router.post("", status_code=status.HTTP_202_ACCEPTED)
@@ -73,3 +47,14 @@ def dispatch_delivery_notes(
         ) from exc
     except ExpresoUnavailableError as exc:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+
+@router.get("/status")
+def get_delivery_note_states(
+    service: Annotated[StatusService, Depends(get_status_service)],
+) -> list[ShipmentState]:
+    """Where each note already sent to Expreso is (CREATED, IN_TRANSIT, DELIVERED or EXCEPTION).
+
+    Asks Expreso at the moment of the request and stores nothing.
+    """
+    return service.list_states()
