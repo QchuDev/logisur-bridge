@@ -73,4 +73,9 @@ Las decisiones de diseño, con sus alternativas, están en [docs/adr/](docs/adr/
 
 ## Parte 2
 
-Pendiente. Queda preparado lo que necesita: los eventos guardan, para cada envío, su `tracking_id`, su estado y la respuesta de Expreso, con índices por `tracking_id`, `batch_id` y `note_number`.
+La interfaz está en otro repositorio: [logisur-monitor](https://github.com/QchuDev/logisur-monitor). Es una app web (Streamlit) para el equipo de operaciones que lee los eventos de este backend: muestra el estado de cada envío, los remitos con problemas y su motivo, y permite cargar un export o un remito suelto. Para eso este backend expone, además de `POST /shipments`:
+
+- `GET /shipments`: el estado actual de cada envío (filtrable por estado).
+- `POST /shipments/refresh`: vuelve a consultar a Expreso el estado de todos los envíos conocidos.
+- `GET /events`: eventos con filtros y paginación.
+- `GET /batches` y `GET /batches/{batch_id}`: los lotes y el log de cada uno.
