@@ -1,6 +1,6 @@
 import httpx
 
-from app.clients.expreso_client import ExpresoClient
+from app.adapters.expreso.client import ExpresoClient
 from app.domain.dto import (
     DuplicateShipmentResponse,
     ErrorResponse,

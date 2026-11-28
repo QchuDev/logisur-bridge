@@ -3,7 +3,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from app.clients.expreso_client import ExpresoClient
+from app.adapters.expreso.client import ExpresoClient
 from app.config.settings import Settings
 from app.main import create_app
 

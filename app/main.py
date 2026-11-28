@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.clients.expreso_client import ExpresoClient
+from app.adapters.expreso.client import ExpresoClient
 from app.config.settings import Settings, get_settings
 from app.controllers import batches_controller, events_controller, shipments_controller
 
