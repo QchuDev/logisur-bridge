@@ -1,11 +1,10 @@
 import pytest
 
-from app.domain.delivery_note import DeliveryNoteInput
 from app.domain.event import EventType
 from app.domain.shipment_status import ExpresoShipmentStatus
 from app.services.shipment_service import ShipmentService
 from tests.fakes import FakeGateway
-from tests.helpers import call_result, failure, make_input
+from tests.helpers import call_result, failure, raw_note
 
 
 def make_service(events, gateway=None) -> tuple[ShipmentService, FakeGateway]:
@@ -24,7 +23,7 @@ def types(events, result) -> list[tuple[str | None, EventType]]:
 def test_a_valid_note_creates_the_shipment_and_checks_its_status(events):
     service, gateway = make_service(events)
 
-    result = service.submit([make_input(nro_remito="R-10000001")])
+    result = service.submit([raw_note(nro_remito="R-10000001")])
 
     assert types(events, result) == [
         ("R-10000001", EventType.SENT),
@@ -37,7 +36,7 @@ def test_a_valid_note_creates_the_shipment_and_checks_its_status(events):
 def test_the_sent_event_keeps_the_request_and_the_answer_of_expreso(events):
     service, _ = make_service(events)
 
-    result = service.submit([make_input(nro_remito="R-10000001", servicio="URGENTE")])
+    result = service.submit([raw_note(nro_remito="R-10000001", servicio="URGENTE")])
 
     sent = log(events, result)[0]
     assert sent.tracking_id == "AND-R-10000001"
@@ -52,7 +51,7 @@ def test_the_sent_event_keeps_the_request_and_the_answer_of_expreso(events):
 def test_the_status_event_carries_the_status_and_the_tracking_id(events):
     service, _ = make_service(events)
 
-    result = service.submit([make_input(nro_remito="R-10000001")])
+    result = service.submit([raw_note(nro_remito="R-10000001")])
 
     checked = log(events, result)[1]
     assert checked.type == EventType.STATUS_CHECKED
@@ -65,7 +64,7 @@ def test_the_batch_is_closed_with_its_counts(events):
     service, _ = make_service(events)
 
     result = service.submit(
-        [make_input(nro_remito="R-10000001"), make_input(nro_remito="R-10000002", bultos=0)]
+        [raw_note(nro_remito="R-10000001"), raw_note(nro_remito="R-10000002", bultos=0)]
     )
 
     assert events.is_finished(result.batch_id)
@@ -79,8 +78,8 @@ def test_the_batch_is_closed_with_its_counts(events):
 
 def test_every_submission_is_a_new_batch(events):
     service, _ = make_service(events)
-    first = service.submit([make_input()])
-    second = service.submit([make_input()])
+    first = service.submit([raw_note()])
+    second = service.submit([raw_note()])
     assert first.batch_id != second.batch_id
 
 
@@ -90,7 +89,7 @@ def test_every_submission_is_a_new_batch(events):
 def test_a_note_of_another_carrier_is_ignored_and_not_validated(events):
     service, gateway = make_service(events)
 
-    result = service.submit([make_input(transportista="Cruz del Norte", bultos=0)])
+    result = service.submit([raw_note(transportista="Cruz del Norte", bultos=0)])
 
     [ignored, _] = log(events, result)
     assert ignored.type == EventType.IGNORED
@@ -102,13 +101,17 @@ def test_an_invalid_note_keeps_the_reasons_and_the_raw_note_and_is_not_sent(even
     service, gateway = make_service(events)
 
     result = service.submit(
-        [make_input(nro_remito="R-10000003", destinatario={"codigo_postal": ""})]
+        [raw_note(nro_remito="R-10000003", destinatario={"codigo_postal": ""})]
     )
 
     invalid = log(events, result)[0]
     assert invalid.type == EventType.INVALID
     assert invalid.detail["errors"] == [
-        {"field": "recipient.zip_code", "message": "String should have at least 1 character"}
+        {
+            "field": "recipient.zip_code",
+            "code": "string_too_short",
+            "message": "String should have at least 1 character",
+        }
     ]
     assert invalid.detail["raw"]["nro_remito"] == "R-10000003"
     assert invalid.detail["raw"]["destinatario"]["codigo_postal"] == ""
@@ -120,9 +123,9 @@ def test_a_note_repeated_in_the_submission_is_sent_once(events):
 
     result = service.submit(
         [
-            make_input(nro_remito="R-10000001"),
-            make_input(nro_remito="R-10000002"),
-            make_input(nro_remito="R-10000001"),
+            raw_note(nro_remito="R-10000001"),
+            raw_note(nro_remito="R-10000002"),
+            raw_note(nro_remito="R-10000001"),
         ]
     )
 
@@ -141,7 +144,7 @@ def test_a_409_is_a_shipment_that_already_exists_and_its_status_is_checked(event
     gateway.created["R-10000001"] = "AND-OLD"
     service, _ = make_service(events, gateway)
 
-    result = service.submit([make_input(nro_remito="R-10000001")])
+    result = service.submit([raw_note(nro_remito="R-10000001")])
 
     [existed, checked, _] = log(events, result)
     assert (existed.type, existed.tracking_id) == (EventType.ALREADY_EXISTED, "AND-OLD")
@@ -158,7 +161,7 @@ def test_a_422_rejects_the_note_with_the_reasons_and_does_not_check_the_status(e
     )
     service, gateway = make_service(events, FakeGateway(create_overrides={"R-10000001": rejected}))
 
-    result = service.submit([make_input(nro_remito="R-10000001")])
+    result = service.submit([raw_note(nro_remito="R-10000001")])
 
     [event, _] = log(events, result)
     assert event.type == EventType.REJECTED
@@ -173,7 +176,7 @@ def test_a_server_error_after_the_retries_is_a_failure_and_the_status_is_not_che
     failed = failure(503, "service_unavailable", attempts=3)
     service, gateway = make_service(events, FakeGateway(create_overrides={"R-10000001": failed}))
 
-    result = service.submit([make_input(nro_remito="R-10000001")])
+    result = service.submit([raw_note(nro_remito="R-10000001")])
 
     event = log(events, result)[0]
     assert event.type == EventType.FAILED
@@ -187,7 +190,7 @@ def test_no_response_at_all_is_a_failure_without_http_status(events):
     down = failure(None, "connection_error", attempts=3)
     service, _ = make_service(events, FakeGateway(create_overrides={"R-10000001": down}))
 
-    result = service.submit([make_input(nro_remito="R-10000001")])
+    result = service.submit([raw_note(nro_remito="R-10000001")])
 
     event = log(events, result)[0]
     assert event.type == EventType.FAILED
@@ -197,7 +200,7 @@ def test_no_response_at_all_is_a_failure_without_http_status(events):
 def test_a_province_that_cannot_be_mapped_is_rejected_without_calling_expreso(events):
     service, gateway = make_service(events)
 
-    result = service.submit([make_input(destinatario={"provincia": "Atlantis"})])
+    result = service.submit([raw_note(destinatario={"provincia": "Atlantis"})])
 
     event = log(events, result)[0]
     assert event.type == EventType.REJECTED
@@ -212,7 +215,7 @@ def test_a_failed_status_check_is_recorded_and_the_shipment_stays_sent(events):
         events, FakeGateway(status_overrides={"AND-R-10000001": not_found})
     )
 
-    result = service.submit([make_input(nro_remito="R-10000001")])
+    result = service.submit([raw_note(nro_remito="R-10000001")])
 
     [sent, check, _] = log(events, result)
     assert sent.type == EventType.SENT
@@ -228,13 +231,13 @@ def test_a_failed_status_check_is_recorded_and_the_shipment_stays_sent(events):
 
 def test_the_provinces_are_read_once_per_submission(events):
     service, gateway = make_service(events)
-    service.submit([make_input(nro_remito=f"R-1000000{n}") for n in range(1, 4)])
+    service.submit([raw_note(nro_remito=f"R-1000000{n}") for n in range(1, 4)])
     assert gateway.provinces_calls == 1
 
 
 def test_the_provinces_are_not_read_if_there_is_nothing_to_send(events):
     service, gateway = make_service(events)
-    service.submit([make_input(transportista="Cruz del Norte"), make_input(bultos=0)])
+    service.submit([raw_note(transportista="Cruz del Norte"), raw_note(bultos=0)])
     assert gateway.provinces_calls == 0
 
 
@@ -244,9 +247,9 @@ def test_without_provinces_every_note_to_send_fails_and_the_batch_still_closes(e
 
     result = service.submit(
         [
-            make_input(nro_remito="R-10000001"),
-            make_input(nro_remito="R-10000002"),
-            make_input(nro_remito="R-10000003", transportista="Cruz del Norte"),
+            raw_note(nro_remito="R-10000001"),
+            raw_note(nro_remito="R-10000002"),
+            raw_note(nro_remito="R-10000003", transportista="Cruz del Norte"),
         ]
     )
 
@@ -263,7 +266,7 @@ def test_without_provinces_every_note_to_send_fails_and_the_batch_still_closes(e
 
 def test_submitting_the_same_notes_again_does_not_duplicate_the_shipments(events):
     service, gateway = make_service(events)
-    notes = [make_input(nro_remito="R-10000001"), make_input(nro_remito="R-10000002")]
+    notes = [raw_note(nro_remito="R-10000001"), raw_note(nro_remito="R-10000002")]
 
     first = service.submit(notes)
     second = service.submit(notes)
@@ -279,7 +282,7 @@ def test_a_note_that_failed_is_created_when_the_export_is_submitted_again(events
     failed = failure(503, "service_unavailable", attempts=3)
     gateway = FakeGateway(create_overrides={"R-10000001": failed})
     service, _ = make_service(events, gateway)
-    notes = [make_input(nro_remito="R-10000001"), make_input(nro_remito="R-10000002")]
+    notes = [raw_note(nro_remito="R-10000001"), raw_note(nro_remito="R-10000002")]
 
     first = service.submit(notes)
     del gateway.create_overrides["R-10000001"]
@@ -292,7 +295,7 @@ def test_a_note_that_failed_is_created_when_the_export_is_submitted_again(events
 def test_a_submission_that_is_cut_short_keeps_what_it_did_and_stays_open(events):
     boom = RuntimeError("the process died")
     service, _ = make_service(events, FakeGateway(create_overrides={"R-10000002": boom}))
-    notes = [make_input(nro_remito="R-10000001"), make_input(nro_remito="R-10000002")]
+    notes = [raw_note(nro_remito="R-10000001"), raw_note(nro_remito="R-10000002")]
 
     with pytest.raises(RuntimeError):
         service.submit(notes)
@@ -317,11 +320,10 @@ def _only_batch(events) -> str:
 
 def test_sample_export_result(sample_export, events):
     service, gateway = make_service(events)
-    inputs = [DeliveryNoteInput.model_validate(raw) for raw in sample_export]
 
-    result = service.submit(inputs)
+    result = service.submit(sample_export)
 
-    assert result.model_dump(exclude={"batch_id"}) == {
+    assert result.model_dump(exclude={"batch_id", "results"}) == {
         "received": 51, "ignored": 27, "invalid": 3, "duplicates": 1,
         "sent": 20, "already_existed": 0, "rejected": 0, "failed": 0,
     }
@@ -334,9 +336,8 @@ def test_sample_export_result(sample_export, events):
 
 def test_sample_export_invalid_notes_and_their_reasons(sample_export, events):
     service, _ = make_service(events)
-    inputs = [DeliveryNoteInput.model_validate(raw) for raw in sample_export]
 
-    result = service.submit(inputs)
+    result = service.submit(sample_export)
 
     invalid = {
         e.note_number: e.detail["errors"][0]["field"]

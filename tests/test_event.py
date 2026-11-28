@@ -28,7 +28,7 @@ def test_every_event_type_has_a_detail_format():
         NewEvent(type=EventType.IGNORED, detail=IgnoredDetail(carrier="Cruz del Norte"),
                  note_number="R-1"),
         NewEvent(type=EventType.INVALID,
-                 detail=InvalidDetail(errors=[FieldError(field="packages", message="x")], raw={}),
+                 detail=InvalidDetail(errors=[FieldError(field="packages", code="x", message="x")], raw={}),
                  note_number="R-1"),
         NewEvent(type=EventType.DUPLICATE, detail=DuplicateDetail(first_position=0),
                  note_number="R-1"),

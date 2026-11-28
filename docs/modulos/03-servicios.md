@@ -7,11 +7,12 @@ Archivo: `app/services/shipment_service.py`.
 
 Toma los remitos de un export y crea sus envíos en Expreso. **No guarda remitos:** lo único que se guarda son los eventos. Quien sabe qué envíos existen es Expreso.
 
-`submit(inputs)` abre un lote nuevo (un `batch_id` aleatorio) y procesa cada remito, en orden. Los eventos de cada remito se registran juntos, en una transacción, apenas termina con él.
+`submit(notes)` recibe los remitos como llegaron (dicts, sin validar), abre un lote nuevo (un `batch_id` aleatorio) y procesa cada uno, en orden. Los eventos de cada remito se registran juntos, en una transacción, apenas termina con él. Devuelve un `SubmitResult` con los conteos y un `NoteResult` por remito.
 
 ### Qué pasa con cada remito
-1. **¿Es Expreso Andino?** Se compara con `is_same_carrier`. Si no lo es, evento `IGNORED` con el transportista original. No se valida.
-2. **¿Cumple las reglas?** Se llama a `to_delivery_note()`. Si falla, evento `INVALID` con los errores y el remito crudo.
+0. **¿Es un objeto?** Si no lo es (un texto, un número…), evento `INVALID` con el error `not_an_object`.
+1. **¿Es Expreso Andino?** Se lee el transportista del remito (`transportista` o `carrier`). Si no está o no es un texto, `INVALID` con `carrier`. Si no es Expreso Andino (`is_same_carrier`), evento `IGNORED` con el transportista original, y no se valida nada más.
+2. **¿Cumple las reglas?** Se valida con `DeliveryNote`. Si falla, evento `INVALID` con los errores (campo, código y mensaje) y el remito crudo.
 3. **¿Ya apareció en este mismo envío?** Si el número está repetido, evento `DUPLICATE` con la posición de la primera aparición. Solo se envía la primera.
 4. **Provincias:** se leen de Expreso una vez por envío (`functools.cache` sobre el gateway) y se recuerda el resultado, también si falló.
 5. **Transformación:** se arma el cuerpo de `POST /v1/shipments`.

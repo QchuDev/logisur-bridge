@@ -11,7 +11,7 @@ from tests.helpers import call_result, failure, raw_note
 def test_a_full_day_through_the_api(client, gateway, sample_export):
     # 1. The export is submitted: what is not ours is ignored, the rest is validated and sent.
     first = client.post("/shipments", json=sample_export).json()
-    assert {k: v for k, v in first.items() if k != "batch_id"} == {
+    assert {k: v for k, v in first.items() if k not in ("batch_id", "results")} == {
         "received": 51, "ignored": 27, "invalid": 3, "duplicates": 1,
         "sent": 20, "already_existed": 0, "rejected": 0, "failed": 0,
     }
@@ -71,7 +71,7 @@ def test_what_happens_to_notes_that_do_not_become_a_shipment(client, gateway):
 
     result = client.post("/shipments", json=notes).json()
 
-    assert {k: v for k, v in result.items() if k != "batch_id"} == {
+    assert {k: v for k, v in result.items() if k not in ("batch_id", "results")} == {
         "received": 5, "ignored": 1, "invalid": 0, "duplicates": 0,
         "sent": 1, "already_existed": 0, "rejected": 2, "failed": 1,
     }

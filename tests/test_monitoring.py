@@ -5,11 +5,11 @@ from app.domain.event import EventType, IgnoredDetail, NewEvent
 from app.domain.shipment_status import ExpresoShipmentStatus
 from app.services.shipment_service import ShipmentService
 from tests.fakes import FakeGateway, status_result
-from tests.helpers import failure, make_input, raw_note
+from tests.helpers import failure, raw_note
 
 
 def submit(service: ShipmentService, *numbers: str, **changes):
-    return service.submit([make_input(nro_remito=n, **changes) for n in numbers])
+    return service.submit([raw_note(nro_remito=n, **changes) for n in numbers])
 
 
 # --- the repository --------------------------------------------------------------
@@ -46,8 +46,8 @@ def test_known_shipments_includes_the_ones_that_already_existed_and_skips_the_re
 
 def test_list_events_filters_and_orders_newest_first(events):
     service = ShipmentService(FakeGateway(), events)
-    service.submit([make_input(nro_remito="R-10000001"), make_input(bultos=0)])
-    second = service.submit([make_input(nro_remito="R-10000002")])
+    service.submit([raw_note(nro_remito="R-10000001"), raw_note(bultos=0)])
+    second = service.submit([raw_note(nro_remito="R-10000002")])
 
     ids = [e.id for e in events.list_events()]
     assert ids == sorted(ids, reverse=True)
@@ -58,7 +58,7 @@ def test_list_events_filters_and_orders_newest_first(events):
 
 
 def test_list_events_paginates(events):
-    ShipmentService(FakeGateway(), events).submit([make_input()])  # 3 events
+    ShipmentService(FakeGateway(), events).submit([raw_note()])  # 3 events
 
     page_1 = events.list_events(limit=2)
     page_2 = events.list_events(limit=2, offset=2)

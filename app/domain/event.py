@@ -14,9 +14,14 @@ from app.domain.shipment_status import ExpresoShipmentStatus
 
 
 class FieldError(BaseModel):
-    """One thing wrong with a note: the field and why."""
+    """One thing wrong with a note: the field, a stable code and a human message.
+
+    The code is what a program should read. For a field that breaks a rule it is the
+    type of the validation error (`missing`, `greater_than_equal`, `string_too_short`...).
+    """
 
     field: str
+    code: str
     message: str
 
 

@@ -15,9 +15,12 @@ Recibe las peticiones HTTP, las pasa al servicio y arma las dependencias. No tie
 
 ### `POST /shipments`
 Crea en Expreso Andino los envíos de una lista de remitos.
-- **Body:** lista de remitos. Acepta el export tal como sale de LogiSur (claves en español) y también los nombres en inglés del modelo (`note_number`, `packages`…). Solo se valida la estructura.
-- **Respuesta `200`:** un `SubmitResult` con el `batch_id` y los conteos: `received`, `ignored`, `invalid`, `duplicates`, `sent`, `already_existed`, `rejected` y `failed`.
-- **Respuesta `422`:** el body no es una lista de remitos con la estructura esperada.
+- **Body:** lista de remitos. Acepta el export tal como sale de LogiSur (claves en español) y también los nombres en inglés del modelo (`note_number`, `packages`…). Solo se comprueba que sea una lista: cada remito se valida por separado, así que uno roto (le falta un campo, tiene un tipo imposible, o ni siquiera es un objeto) queda como `invalid` con sus errores y no frena a los demás.
+- **Respuesta `200`:** un `SubmitResult` con el `batch_id`, los conteos (`received`, `ignored`, `invalid`, `duplicates`, `sent`, `already_existed`, `rejected` y `failed`) y `results`: un `NoteResult` por remito, en orden.
+  - `position` (en la lista enviada, desde 0), `note_number` (vacío si el remito no lo trae), `outcome` (`ignored`, `invalid`, `duplicate`, `sent`, `already_existed`, `rejected` o `failed`), `tracking_id` y `http_status` (de la llamada a Expreso, si la hubo).
+  - `errors`: lo que hay que corregir en el remito, cada uno con `field` (en inglés, por ejemplo `recipient.zip_code`), `code` y `message`. El `code` es lo que debe leer un programa: para las reglas del remito es el tipo de error de validación (`missing`, `greater_than_equal`, `string_too_short`…), y además existen `unknown_province`, `not_an_object` y `rejected_by_expreso` (un campo que Expreso rechazó con un `422`).
+  - `reason`: por qué falló la llamada a Expreso (`connection_error`, `service_unavailable`, `provinces_unavailable: …`), cuando el remito quedó `failed`.
+- **Respuesta `422`:** el body no es una lista.
 
 La petición es síncrona: responde cuando todos los remitos se procesaron. Un fallo de Expreso no la hace fallar: queda registrado como evento `FAILED` y se cuenta en `failed`.
 

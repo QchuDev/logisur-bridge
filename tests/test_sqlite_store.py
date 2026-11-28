@@ -127,7 +127,7 @@ def test_counts_are_computed_from_the_events_and_skip_the_closing_one(events):
         "b1",
         [
             NewEvent(type=EventType.INVALID,
-                     detail=InvalidDetail(errors=[FieldError(field="a", message="b")], raw={}),
+                     detail=InvalidDetail(errors=[FieldError(field="a", code="c", message="b")], raw={}),
                      note_number="R-3"),
             finished(),
         ],

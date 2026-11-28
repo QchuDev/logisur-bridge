@@ -117,7 +117,7 @@ def print_states(report: dict) -> None:
 
 
 def print_counts(title: str, body: dict) -> None:
-    counts = "  ".join(f"{k}={v}" for k, v in body.items() if k != "batch_id")
+    counts = "  ".join(f"{k}={v}" for k, v in body.items() if k not in ("batch_id", "results"))
     print(f"\n== {title} ==\n{counts}")
 
 

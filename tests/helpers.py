@@ -1,4 +1,4 @@
-from app.domain.delivery_note import DeliveryNote, DeliveryNoteInput
+from app.domain.delivery_note import DeliveryNote
 from app.services.ports import CallResult
 
 PROVINCES = [
@@ -35,12 +35,8 @@ def raw_note(**changes) -> dict:
     return note
 
 
-def make_input(**changes) -> DeliveryNoteInput:
-    return DeliveryNoteInput.model_validate(raw_note(**changes))
-
-
 def make_note(**changes) -> DeliveryNote:
-    return make_input(**changes).to_delivery_note()
+    return DeliveryNote.model_validate(raw_note(**changes))
 
 
 def call_result(http_status: int | None, body: dict | None = None, attempts: int = 1) -> CallResult:

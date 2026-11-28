@@ -4,14 +4,9 @@ Los modelos de datos. No hacen llamadas ni acceden a la base.
 
 ## `app/domain/delivery_note.py`: el remito
 
-Hay dos esquemas, porque el export trae datos sucios y no conviene rechazarlos al entrar.
+Un solo esquema, `DeliveryNote` (con `Recipient`): el remito con las reglas de negocio de la API de Expreso. Se valida remito por remito, sobre el JSON tal como llegó, y recién después de saber que es de Expreso Andino. Si no cumple las reglas lanza `ValidationError`, y `field_path` pasa la ubicación de cada error a su ruta en inglés (`('destinatario', 'codigo_postal')` → `recipient.zip_code`).
 
-| Esquema | Para qué | Qué exige |
-| --- | --- | --- |
-| `DeliveryNoteInput` (con `RecipientInput`) | Lo que llega del export | Solo la estructura: que existan los campos y tengan un tipo posible |
-| `DeliveryNote` (con `Recipient`) | El remito limpio | Las reglas de negocio de la API de Expreso |
-
-`DeliveryNoteInput.to_delivery_note()` pasa de uno al otro y lanza `ValidationError` si no se cumplen las reglas.
+Antes había un segundo esquema (`DeliveryNoteInput`) que solo comprobaba la estructura. Se eliminó: obligaba a que un remito sin un campo hiciera fallar todo el lote con un `422`.
 
 ### Nombres
 Los modelos usan nombres en inglés y leen las claves en español del export mediante alias. Aceptan las dos formas.
@@ -71,7 +66,7 @@ Un evento es un hecho registrado. Solo se agregan, nunca se modifican. Las colum
 | Modelo | Usado por | Campos |
 | --- | --- | --- |
 | `IgnoredDetail` | `IGNORED` | `carrier`: el transportista tal como vino en el export |
-| `InvalidDetail` | `INVALID` | `errors` (lista de `FieldError`: campo y mensaje) y `raw` (el remito crudo) |
+| `InvalidDetail` | `INVALID` | `errors` (lista de `FieldError`: campo, código y mensaje) y `raw` (el remito crudo, tal como llegó) |
 | `DuplicateDetail` | `DUPLICATE` | `first_position`: posición, desde 0, de la primera aparición |
 | `ApiCallDetail` | `SENT`, `ALREADY_EXISTED`, `REJECTED`, `FAILED`, `STATUS_CHECKED`, `STATUS_CHECK_FAILED` | `http_status` (vacío si no hubo respuesta), `attempts` (0 si no se llamó), `request` (lo que enviamos), `response` (lo que respondió Expreso, tal cual) y `error` (nuestra lectura de lo que falló) |
 | `BatchFinishedDetail` | `BATCH_FINISHED` | `operation` (`submit` o `refresh`) y `counts` |
@@ -85,4 +80,4 @@ Un evento es un hecho registrado. Solo se agregan, nunca se modifican. Las colum
 ## `app/domain/shipment_status.py`: los estados de un envío
 `ExpresoShipmentStatus` tiene los cuatro estados que informa Expreso: `CREATED`, `IN_TRANSIT`, `DELIVERED` y `EXCEPTION`.
 
-Ya no hay un modelo por cada respuesta de Expreso: el cliente devuelve un solo `CallResult` con el JSON tal como llegó (ver [05-cliente-expreso.md](05-cliente-expreso.md)), y `FieldError` (campo y mensaje) quedó en `app/domain/event.py`, junto a `InvalidDetail`.
+Ya no hay un modelo por cada respuesta de Expreso: el cliente devuelve un solo `CallResult` con el JSON tal como llegó (ver [05-cliente-expreso.md](05-cliente-expreso.md)), y `FieldError` (campo, código y mensaje) quedó en `app/domain/event.py`, junto a `InvalidDetail`.
