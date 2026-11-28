@@ -4,14 +4,9 @@ Los modelos de datos. No hacen llamadas ni acceden a la base.
 
 ## `app/domain/delivery_note.py`: el remito
 
-Hay dos esquemas, porque el export trae datos sucios y no conviene rechazarlos al entrar.
+Un solo esquema, `DeliveryNote` (con `Recipient`): el remito con las reglas de negocio de la API de Expreso. Se valida remito por remito, sobre el JSON tal como llegó, y recién después de saber que es de Expreso Andino. Si no cumple las reglas lanza `ValidationError`, y `field_path` pasa la ubicación de cada error a su ruta en inglés (`('destinatario', 'codigo_postal')` → `recipient.zip_code`).
 
-| Esquema | Para qué | Qué exige |
-| --- | --- | --- |
-| `DeliveryNoteInput` (con `RecipientInput`) | Lo que llega del export | Solo la estructura: que existan los campos y tengan un tipo posible |
-| `DeliveryNote` (con `Recipient`) | El remito limpio | Las reglas de negocio de la API de Expreso |
-
-`DeliveryNoteInput.to_delivery_note()` pasa de uno al otro y lanza `ValidationError` si no se cumplen las reglas.
+Antes había un segundo esquema (`DeliveryNoteInput`) que solo comprobaba la estructura. Se eliminó: obligaba a que un remito sin un campo hiciera fallar todo el lote con un `422`.
 
 ### Nombres
 Los modelos usan nombres en inglés y leen las claves en español del export mediante alias. Aceptan las dos formas.
@@ -41,58 +36,36 @@ Los modelos usan nombres en inglés y leen las claves en español del export med
 
 Los importes son `Decimal`.
 
-## `app/domain/event.py`: los eventos
+## `app/domain/outcomes.py`: qué le pasa a un remito
 
-Un evento es un hecho registrado. Solo se agregan, nunca se modifican. Las columnas por las que se consulta son campos del evento, y el resto va en `detail`, cuyo formato depende del tipo.
+`NoteOutcome` es el resultado de un remito en un envío:
 
-`Event` (lo que se lee): `id`, `batch_id`, `occurred_at` (fecha y hora en UTC), `type`, `note_number`, `tracking_id`, `shipment_status` y `detail`.
-
-`NewEvent` (lo que se registra): `type`, `detail`, `note_number`, `tracking_id` y `shipment_status`. Al crearlo comprueba que tenga la forma que exige su tipo:
-- El `detail` debe ser del modelo que corresponde al tipo.
-- `SENT`, `ALREADY_EXISTED`, `STATUS_CHECKED` y `STATUS_CHECK_FAILED` exigen `tracking_id`.
-- `STATUS_CHECKED` exige además `shipment_status` (`CREATED`, `IN_TRANSIT`, `DELIVERED` o `EXCEPTION`), y es el único que puede llevarlo.
-- `BATCH_FINISHED` no pertenece a ningún remito ni envío: no admite `note_number` ni `tracking_id`.
-
-### Tipos de evento
-| Tipo | Cuándo |
+| Valor | Cuándo |
 | --- | --- |
-| `IGNORED` | El remito no es de Expreso Andino |
-| `INVALID` | Es de Andino pero rompe una regla |
-| `DUPLICATE` | Repetido dentro del mismo envío |
-| `SENT` | Expreso respondió `201` |
-| `ALREADY_EXISTED` | Expreso respondió `409` |
-| `REJECTED` | Expreso respondió `422`, o no se pudo mapear la provincia |
-| `FAILED` | Error de servidor o sin conexión tras los reintentos, o no se pudieron leer las provincias |
-| `STATUS_CHECKED` | La consulta de estado respondió `200` |
-| `STATUS_CHECK_FAILED` | La consulta de estado falló (`404`, error de servidor o sin conexión) |
-| `BATCH_FINISHED` | Cierra una operación |
+| `ignored` | El remito no es de Expreso Andino |
+| `invalid` | Es de Andino pero rompe una regla (o no es un objeto, o no trae transportista) |
+| `duplicate` | Repetido dentro del mismo envío |
+| `sent` | Expreso respondió `201` |
+| `already_existed` | Expreso respondió `409` |
+| `rejected` | Expreso respondió `422`, o no se pudo mapear la provincia |
+| `failed` | Error de servidor o sin conexión tras los reintentos, o no se pudieron leer las provincias |
 
-### Formato de `detail`
-| Modelo | Usado por | Campos |
-| --- | --- | --- |
-| `IgnoredDetail` | `IGNORED` | `carrier`: el transportista tal como vino en el export |
-| `InvalidDetail` | `INVALID` | `errors` (lista de `FieldError`: campo y mensaje) y `raw` (el remito crudo) |
-| `DuplicateDetail` | `DUPLICATE` | `first_position`: posición, desde 0, de la primera aparición |
-| `ApiCallDetail` | `SENT`, `ALREADY_EXISTED`, `REJECTED`, `FAILED`, `STATUS_CHECKED`, `STATUS_CHECK_FAILED` | `http_status` (vacío si no hubo respuesta), `attempts` (0 si no se llamó), `request` (lo que enviamos), `response` (lo que respondió Expreso, tal cual) y `error` (nuestra lectura de lo que falló) |
-| `BatchFinishedDetail` | `BATCH_FINISHED` | `operation` (`submit` o `refresh`) y `counts` |
+`FieldError` (campo, código y mensaje) describe un problema de un remito. Ver [01-api.md](01-api.md) para los códigos.
 
-`ApiCallDetail` es el mismo para los seis eventos que implican una llamada a Expreso, así que la respuesta se guarda siempre con el mismo formato. `refresh` está previsto para una operación que todavía no existe: hoy solo se registra `submit`.
+## `app/services/results.py`: lo que devuelve el servicio
+- `NoteResult`: qué pasó con un remito (`position`, `note_number`, `outcome`, `tracking_id`, `http_status`, `errors` y `reason`).
+- `SubmitResult`: `batch_id`, los conteos (`received`, `ignored`, `invalid`, `duplicates`, `sent`, `already_existed`, `rejected`, `failed`) y `results`, un `NoteResult` por remito. Los conteos se calculan a partir de `results`. `sent` cuenta los envíos que Expreso creó (`201`) y `already_existed` los que ya tenía (`409`).
+- `RefreshResult`: `batch_id`, `checked` y `failed`.
 
-## `app/domain/results.py`: lo que devuelve la API
-- `SubmitResult`: `batch_id`, `received`, `ignored`, `invalid`, `duplicates`, `sent`, `already_existed`, `rejected`, `failed`. Se calcula a partir de los eventos del lote. `sent` cuenta los envíos que Expreso creó (`201`) y `already_existed` los que ya tenía (`409`).
-- `BatchReport`: el log de un lote (`GET /batches/{batch_id}`): `finished`, `counts` y la lista de `events`.
+## `app/api/schemas.py`: lo que devuelven los endpoints de lectura
+- `Page[T]`: una página de una lista, `items` y `total`.
+- `ShipmentOut`: un envío con los datos enviados, su último estado y `late`.
+- `ShipmentSummary`: los números del tablero y los valores de los filtros.
+- `UnsentNote`: un remito que no llegó a ser un envío, con el motivo.
+- `LogEntryOut`: una llamada a Expreso.
+- `OperationOut`: un envío de remitos o una actualización de estados, con sus llamadas contadas por código HTTP.
 
-## `app/domain/dto.py`: respuestas de la API de Expreso
-Modelan lo que devuelve Expreso, según `API.md`.
+## `app/domain/shipment_status.py`: los estados de un envío
+`ExpresoShipmentStatus` tiene los cuatro estados que informa Expreso: `CREATED`, `IN_TRANSIT`, `DELIVERED` y `EXCEPTION`.
 
-| DTO | Respuesta |
-| --- | --- |
-| `ShipmentCreatedResponse` | `201`: `tracking_id` y `external_ref` |
-| `DuplicateShipmentResponse` | `409`: el `external_ref` ya existe; trae su `tracking_id` |
-| `ValidationErrorResponse` (con `FieldError`) | `422`: lista de campos con su mensaje |
-| `ErrorResponse` | Cualquier otro error: `error` y `message` |
-| `ProvincesResponse` | `GET /v1/provinces` |
-| `ShipmentStatusResponse` | `GET /v1/shipments/{tracking_id}`: `status` (`ExpresoShipmentStatus`) y `estimated_delivery` |
-| `ShipmentSearchResponse` | Búsqueda por referencia (todavía no se usa) |
-
-`ApiResult` envuelve cualquiera de ellos con lo que se necesita para registrar la llamada: `body`, `http_status`, `attempts` y `raw`. Se explica en [05-cliente-expreso.md](05-cliente-expreso.md).
+No hay un modelo por cada respuesta de Expreso: el cliente devuelve un solo `CallResult` con el JSON tal como llegó (ver [05-cliente-expreso.md](05-cliente-expreso.md)).

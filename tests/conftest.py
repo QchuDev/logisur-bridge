@@ -1,13 +1,17 @@
 import json
+import os
 from pathlib import Path
+
+# `app.main` reads the settings when it is imported, and the API key has no default.
+os.environ.setdefault("EXPRESO_API_KEY", "test-key")
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.config import get_settings
-from app.dependencies import get_event_repository, get_shipment_service
+from app.adapters.sqlite_store import Store
+from app.config.settings import get_settings
+from app.dependencies import get_shipment_service, get_store
 from app.main import app
-from app.repositories.event_repository import EventRepository
 from app.services.shipment_service import ShipmentService
 from tests.fakes import FakeGateway
 
@@ -31,8 +35,8 @@ def sample_export() -> list[dict]:
 
 
 @pytest.fixture
-def events(tmp_path) -> EventRepository:
-    return EventRepository(tmp_path / "test.db")
+def store(tmp_path) -> Store:
+    return Store(tmp_path / "test.db")
 
 
 @pytest.fixture
@@ -41,9 +45,9 @@ def gateway() -> FakeGateway:
 
 
 @pytest.fixture
-def client(events, gateway):
+def client(store, gateway):
     """The API with a temporary database and a fake Expreso."""
-    app.dependency_overrides[get_event_repository] = lambda: events
-    app.dependency_overrides[get_shipment_service] = lambda: ShipmentService(gateway, events)
+    app.dependency_overrides[get_store] = lambda: store
+    app.dependency_overrides[get_shipment_service] = lambda: ShipmentService(gateway, store)
     yield TestClient(app)
     app.dependency_overrides.clear()

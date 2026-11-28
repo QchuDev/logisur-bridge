@@ -1,234 +1,166 @@
 import uuid
+from functools import cache
+from typing import Any
 
 from pydantic import ValidationError
 
-from app.carrier_matching import is_same_carrier
-from app.domain.delivery_note import DeliveryNote, DeliveryNoteInput
-from app.domain.dto import (
-    ApiResult,
-    DuplicateShipmentResponse,
-    FieldError,
-    ProvincesResponse,
-    ShipmentCreatedResponse,
-    ShipmentStatusResponse,
-    ValidationErrorResponse,
+from app.adapters.sqlite_store import Call, Store
+from app.domain.carrier import is_same_carrier
+from app.domain.delivery_note import DeliveryNote, field_path
+from app.domain.outcomes import FieldError, NoteOutcome
+from app.services.ports import ShipmentGateway, UnknownProvince
+from app.services.results import (
+    NoteResult,
+    RefreshResult,
+    SubmitResult,
+    expreso_field_errors,
 )
-from app.domain.event import (
-    ApiCallDetail,
-    BatchFinishedDetail,
-    DuplicateDetail,
-    EventType,
-    IgnoredDetail,
-    InvalidDetail,
-    NewEvent,
-)
-from app.domain.results import RefreshResult, SubmitResult
-from app.repositories.event_repository import EventRepository
-from app.services.ports import ShipmentGateway
-from app.transform import to_shipment_payload
+
+Processed = tuple[NoteResult, list[Call]]  # what happened to a note, and the calls to record
 
 
-class _Provinces:
-    """Reads the provinces of Expreso once per submission, and remembers the outcome."""
-
-    def __init__(self, gateway: ShipmentGateway):
-        self._gateway = gateway
-        self._result: ApiResult | None = None
-
-    def get(self) -> ApiResult:
-        if self._result is None:
-            self._result = self._gateway.get_provinces()
-        return self._result
+def _pick(raw: dict, *names: str) -> Any:
+    """The value of the first of `names` the note has: the export key or the English name."""
+    for name in names:
+        if name in raw:
+            return raw[name]
+    return None
 
 
 class ShipmentService:
     """Takes delivery notes from an export and creates their shipments in Expreso.
 
-    Nothing is stored but events: one per note for what happened to it, plus the
-    answers of Expreso. Expreso is the one that knows which shipments exist: a
-    note it already has comes back as a 409 with its tracking_id, so submitting
-    the same export twice does not duplicate anything.
+    Each call to Expreso is logged, and the shipments Expreso knows are kept with their
+    status (see `Store`). Notes that never reach Expreso are only reported in the result.
+    Expreso is the one that knows which shipments exist: a note it already has comes back
+    as a 409 with its tracking_id, so submitting the same export twice does not duplicate
+    anything.
     """
 
-    def __init__(self, gateway: ShipmentGateway, events: EventRepository):
+    def __init__(self, gateway: ShipmentGateway, store: Store):
         self._gateway = gateway
-        self._events = events
+        self._store = store
 
-    def submit(self, inputs: list[DeliveryNoteInput]) -> SubmitResult:
-        """Processes every note, records its events and closes the batch.
+    def submit(self, notes: list[Any]) -> SubmitResult:
+        """Processes every note and says what happened to each one.
 
-        The events of each note are recorded together as soon as the note is done,
-        so a batch that is cut short keeps what it did, and stays unfinished.
+        `notes` are the items of the export as they came, not yet validated: a note that
+        is broken is reported as invalid and the rest go on. The calls of each note are
+        recorded together as soon as the note is done, so a batch that is cut short keeps
+        what it did.
         """
         batch_id = uuid.uuid4().hex
-        provinces = _Provinces(self._gateway)
+
+        @cache  # read once per submission, and only if there is a note to send
+        def provinces():
+            result = self._gateway.get_provinces()
+            self._store.record(batch_id, "submit", [Call(action="provinces", result=result)])
+            return result
+
         first_seen: dict[str, int] = {}
-
-        for position, item in enumerate(inputs):
-            events = self._process(item, position, first_seen, provinces)
-            self._events.add_many(batch_id, events)
-
-        counts = self._events.counts(batch_id)
-        self._events.add_many(
-            batch_id,
-            [
-                NewEvent(
-                    type=EventType.BATCH_FINISHED,
-                    detail=BatchFinishedDetail(operation="submit", counts=counts),
-                )
-            ],
-        )
-        return SubmitResult.from_counts(batch_id, received=len(inputs), counts=counts)
-
-    # --- one note ------------------------------------------------------------
+        results: list[NoteResult] = []
+        for position, raw in enumerate(notes):
+            result, calls = self._process(raw, position, first_seen, provinces)
+            if calls:
+                self._store.record(batch_id, "submit", calls)
+            results.append(result)
+        return SubmitResult.from_results(batch_id, results)
 
     def refresh(self) -> RefreshResult:
-        """Asks Expreso again for the status of every shipment it is known to have.
-
-        Records a STATUS_CHECKED (or STATUS_CHECK_FAILED) event for each and closes the batch.
-        """
+        """Asks Expreso again for the status of every shipment it is known to have."""
         batch_id = uuid.uuid4().hex
-        for tracking_id, note_number in self._events.known_shipments():
-            self._events.add_many(batch_id, [self._check_status(note_number, tracking_id)])
-
-        counts = self._events.counts(batch_id)
-        self._events.add_many(
-            batch_id,
-            [
-                NewEvent(
-                    type=EventType.BATCH_FINISHED,
-                    detail=BatchFinishedDetail(operation="refresh", counts=counts),
-                )
-            ],
-        )
-        return RefreshResult(
-            batch_id=batch_id,
-            checked=counts.get(EventType.STATUS_CHECKED, 0),
-            failed=counts.get(EventType.STATUS_CHECK_FAILED, 0),
-        )
+        checked = failed = 0
+        for tracking_id, note_number in self._store.shipments_to_refresh():
+            call = self._status_call(note_number, tracking_id)
+            self._store.record(batch_id, "refresh", [call])
+            if call.result.error is None:
+                checked += 1
+            else:
+                failed += 1
+        return RefreshResult(batch_id=batch_id, checked=checked, failed=failed)
 
     # --- one note ------------------------------------------------------------
 
-    def _process(
-        self,
-        item: DeliveryNoteInput,
-        position: int,
-        first_seen: dict[str, int],
-        provinces: _Provinces,
-    ) -> list[NewEvent]:
-        if not is_same_carrier(item.carrier):
-            return [
-                NewEvent(
-                    type=EventType.IGNORED,
-                    detail=IgnoredDetail(carrier=item.carrier),
-                    note_number=item.note_number,
-                )
-            ]
+    def _process(self, raw: Any, position: int, first_seen: dict[str, int], provinces) -> Processed:
+        def result(number: str | None, outcome: NoteOutcome, **fields) -> NoteResult:
+            return NoteResult(position=position, note_number=number, outcome=outcome, **fields)
+
+        if not isinstance(raw, dict):
+            error = FieldError(field="", code="not_an_object", message="A note must be a JSON object")
+            return result(None, NoteOutcome.INVALID, errors=[error]), []
+
+        number = _pick(raw, "nro_remito", "note_number")
+        number = number if isinstance(number, str) else None
+        carrier = _pick(raw, "transportista", "carrier")
+        if not isinstance(carrier, str):
+            missing = carrier is None
+            error = FieldError(
+                field="carrier",
+                code="missing" if missing else "string_type",
+                message="Field required" if missing else "Input should be a valid string",
+            )
+            return result(number, NoteOutcome.INVALID, errors=[error]), []
+
+        if not is_same_carrier(carrier):
+            return result(number, NoteOutcome.IGNORED), []
 
         try:
-            note = item.to_delivery_note()
+            note = DeliveryNote.model_validate(raw)
         except ValidationError as exc:
-            return [
-                NewEvent(
-                    type=EventType.INVALID,
-                    detail=InvalidDetail(
-                        errors=[
-                            FieldError(field=".".join(str(p) for p in e["loc"]), message=e["msg"])
-                            for e in exc.errors()
-                        ],
-                        raw=item.model_dump(mode="json", by_alias=True),
-                    ),
-                    note_number=item.note_number,
-                )
+            errors = [
+                FieldError(field=field_path(e["loc"]), code=e["type"], message=e["msg"])
+                for e in exc.errors()
             ]
+            return result(number, NoteOutcome.INVALID, errors=errors), []
 
         if note.note_number in first_seen:
-            return [
-                NewEvent(
-                    type=EventType.DUPLICATE,
-                    detail=DuplicateDetail(first_position=first_seen[note.note_number]),
-                    note_number=note.note_number,
-                )
-            ]
+            return result(note.note_number, NoteOutcome.DUPLICATE), []
         first_seen[note.note_number] = position
 
-        return self._create_shipment(note, provinces)
+        return self._create_shipment(note, result, provinces)
 
-    def _create_shipment(self, note: DeliveryNote, provinces: _Provinces) -> list[NewEvent]:
+    def _create_shipment(self, note: DeliveryNote, result, provinces) -> Processed:
         number = note.note_number
 
-        read = provinces.get()
-        if not isinstance(read.body, ProvincesResponse):
-            detail = ApiCallDetail(
-                http_status=read.http_status,
-                attempts=read.attempts,
-                response=read.raw,
-                error=f"provinces_unavailable: {read.body.error}",
-            )
-            return [NewEvent(type=EventType.FAILED, detail=detail, note_number=number)]
+        read = provinces()
+        if read.error is not None:
+            reason = f"provinces_unavailable: {read.error}"
+            return result(number, NoteOutcome.FAILED, http_status=read.http_status, reason=reason), []
 
         try:
-            payload = to_shipment_payload(note, read.body.provinces)
-        except ValueError as exc:
-            detail = ApiCallDetail(error=str(exc))  # no call was made
-            return [NewEvent(type=EventType.REJECTED, detail=detail, note_number=number)]
+            payload = self._gateway.build_payload(note, read.body["provinces"])
+        except UnknownProvince as exc:
+            error = FieldError(field="recipient.province", code="unknown_province", message=str(exc))
+            return result(number, NoteOutcome.REJECTED, errors=[error]), []
 
         created = self._gateway.create_shipment(payload)
-        body = created.body
-
-        def call_detail(error: str | None = None) -> ApiCallDetail:
-            return ApiCallDetail(
-                http_status=created.http_status,
-                attempts=created.attempts,
-                request=payload,
-                response=created.raw,
-                error=error,
+        worked = created.error is None and created.http_status in (201, 409)
+        tracking_id = created.body["tracking_id"] if worked else None
+        calls = [
+            Call(
+                action="create", result=created, note_number=number,
+                tracking_id=tracking_id, request=payload,
             )
-
-        if isinstance(body, ShipmentCreatedResponse):
-            type_, tracking_id = EventType.SENT, body.tracking_id
-        elif isinstance(body, DuplicateShipmentResponse):
-            type_, tracking_id = EventType.ALREADY_EXISTED, body.tracking_id
-        elif isinstance(body, ValidationErrorResponse):
-            reason = "; ".join(f"{d.field}: {d.message}" for d in body.details)
-            return [
-                NewEvent(
-                    type=EventType.REJECTED,
-                    detail=call_detail(reason or body.error),
-                    note_number=number,
-                )
-            ]
-        else:
-            return [
-                NewEvent(type=EventType.FAILED, detail=call_detail(body.error), note_number=number)
-            ]
-
-        return [
-            NewEvent(type=type_, detail=call_detail(), note_number=number, tracking_id=tracking_id),
-            self._check_status(number, tracking_id),
         ]
 
-    def _check_status(self, note_number: str, tracking_id: str) -> NewEvent:
-        checked = self._gateway.get_shipment_status(tracking_id)
-        body = checked.body
-        if isinstance(body, ShipmentStatusResponse):
-            return NewEvent(
-                type=EventType.STATUS_CHECKED,
-                detail=ApiCallDetail(
-                    http_status=checked.http_status, attempts=checked.attempts, response=checked.raw
-                ),
-                note_number=note_number,
-                tracking_id=tracking_id,
-                shipment_status=body.status,
+        if created.error is not None:
+            outcome = result(
+                number, NoteOutcome.FAILED, http_status=created.http_status, reason=created.error
             )
-        return NewEvent(
-            type=EventType.STATUS_CHECK_FAILED,
-            detail=ApiCallDetail(
-                http_status=checked.http_status,
-                attempts=checked.attempts,
-                response=checked.raw,
-                error=body.error,
-            ),
-            note_number=note_number,
-            tracking_id=tracking_id,
-        )
+            return outcome, calls
+        if created.http_status == 422:
+            errors = expreso_field_errors(created.body)
+            outcome = result(
+                number, NoteOutcome.REJECTED, http_status=422, errors=errors,
+                reason=None if errors else created.body["error"],
+            )
+            return outcome, calls
+
+        calls.append(self._status_call(number, tracking_id))
+        sent = NoteOutcome.SENT if created.http_status == 201 else NoteOutcome.ALREADY_EXISTED
+        outcome = result(number, sent, tracking_id=tracking_id, http_status=created.http_status)
+        return outcome, calls
+
+    def _status_call(self, note_number: str, tracking_id: str) -> Call:
+        status = self._gateway.get_shipment_status(tracking_id)
+        return Call(action="status", result=status, note_number=note_number, tracking_id=tracking_id)

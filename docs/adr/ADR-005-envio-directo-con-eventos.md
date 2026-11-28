@@ -1,6 +1,6 @@
 # ADR-005 · Envío directo a Expreso y eventos como único registro
 
-- Estado: aceptada
+- Estado: reemplazada por [ADR-006](ADR-006-log-de-llamadas-y-envios.md). Se conserva como historia: ya no hay eventos; se guarda el log de las llamadas a Expreso y una tabla de envíos.
 - Reemplaza: [ADR-004](ADR-004-carga-y-envio-separados.md) y la parte de [ADR-002](ADR-002-carga-de-remitos.md) que decide guardar los remitos válidos.
 - Supuesto relacionado: [02 · Carga de remitos](../supuestos/02-carga-de-remitos.md)
 

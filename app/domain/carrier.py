@@ -2,7 +2,7 @@
 import re
 import unicodedata
 
-CANONICAL_CARRIER = "expreso andino"
+from app.config.rules import CARRIER_NAME
 
 
 def _tokens(text):
@@ -20,7 +20,7 @@ def _token_matches(raw, full):
     return len(raw) > 1 and raw.endswith(".") and full.startswith(raw[:-1])
 
 
-def is_same_carrier(raw, canonical=CANONICAL_CARRIER):
+def is_same_carrier(raw, canonical=CARRIER_NAME):
     """True if `raw` is the canonical carrier, spelled out or with abbreviated words."""
     if not isinstance(raw, str):
         return False

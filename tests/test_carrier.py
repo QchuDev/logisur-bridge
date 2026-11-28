@@ -1,6 +1,6 @@
 import pytest
 
-from app.carrier_matching import is_same_carrier
+from app.domain.carrier import is_same_carrier
 
 
 @pytest.mark.parametrize(

@@ -2,7 +2,7 @@
 
 Funciones puras, sin acceso a base ni red. Resuelven dos problemas de los datos del export.
 
-## `app/carrier_matching.py`: reconocer a Expreso Andino
+## `app/domain/carrier.py`: reconocer a Expreso Andino
 
 El campo `transportista` llega con variantes: `EXPRESO ANDINO`, `Expreso Andino`, `EXPRESO ANDINO ` (con espacio final), `expreso andino` y `Exp. Andino`.
 
@@ -19,7 +19,7 @@ El campo `transportista` llega con variantes: `EXPRESO ANDINO`, `Expreso Andino`
 
 No usa librerías de similitud difusa, porque el umbral sería arbitrario. Está documentado en el [ADR-001](../adr/ADR-001-comparacion-transportista.md).
 
-## `app/transform.py`: pasar al formato de la API
+## `app/adapters/expreso/mapper.py`: pasar al formato de la API
 
 ### `normalize_province(raw, provinces)`
 Devuelve el nombre exacto de la lista de provincias que dio Expreso. Compara sin tildes, sin mayúsculas y con espacios normalizados. Además resuelve estos alias:

@@ -11,4 +11,4 @@ Expreso exige el nombre exacto de la provincia, y el export trae variantes (`Tuc
 - Cualquier otro valor que no coincida con la lista de Expreso se rechaza: no se adivina.
 
 ## Decisiones resultantes
-- Los alias están en `app/transform.py`, y cada uno se comprueba contra la lista que devuelve `GET /v1/provinces`. Ver [06-reglas-de-negocio.md](../modulos/06-reglas-de-negocio.md).
+- Los alias están en `app/config/rules.py` y los aplica `app/adapters/expreso/mapper.py`; cada uno se comprueba contra la lista que devuelve `GET /v1/provinces`. Ver [06-reglas-de-negocio.md](../modulos/06-reglas-de-negocio.md).

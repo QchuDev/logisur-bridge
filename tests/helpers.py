@@ -1,5 +1,5 @@
-from app.domain.delivery_note import DeliveryNote, DeliveryNoteInput
-from app.domain.dto import ApiResult
+from app.domain.delivery_note import DeliveryNote
+from app.services.ports import CallResult
 
 PROVINCES = [
     "Buenos Aires", "Ciudad Autónoma de Buenos Aires", "Córdoba", "Entre Ríos",
@@ -35,14 +35,16 @@ def raw_note(**changes) -> dict:
     return note
 
 
-def make_input(**changes) -> DeliveryNoteInput:
-    return DeliveryNoteInput.model_validate(raw_note(**changes))
-
-
 def make_note(**changes) -> DeliveryNote:
-    return make_input(**changes).to_delivery_note()
+    return DeliveryNote.model_validate(raw_note(**changes))
 
 
-def api_result(body, http_status: int | None = 200, attempts: int = 1, raw=None) -> ApiResult:
-    """What a fake gateway returns: a body with a plausible call around it."""
-    return ApiResult(body=body, http_status=http_status, attempts=attempts, raw=raw)
+def call_result(http_status: int | None, body: dict | None = None, attempts: int = 1) -> CallResult:
+    """What a fake gateway returns when Expreso answered what the call expects."""
+    return CallResult(http_status=http_status, attempts=attempts, body=body)
+
+
+def failure(http_status: int | None, error: str, attempts: int = 1) -> CallResult:
+    """What a fake gateway returns when the call failed: no response, or an error answer."""
+    body = {"error": error} if http_status else None
+    return CallResult(http_status=http_status, attempts=attempts, body=body, error=error)

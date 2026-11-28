@@ -1,11 +1,11 @@
-"""Delivery note (remito) schemas.
+"""The delivery note (remito) of the LogiSur export, following the Expreso Andino API rules.
 
-- `DeliveryNoteInput`: what arrives from the LogiSur export. It only requires
-  the structure, so notes with bad data can still be recorded.
-- `DeliveryNote`: the clean, validated note, following the Expreso Andino API rules.
-
-The input models read the Spanish keys of the export through field aliases.
+The model reads the Spanish keys of the export through field aliases, and also
+accepts the English field names. Validating a note that breaks a rule raises
+`ValidationError`; `field_path` turns the location of each error into the
+English path the API reports (`recipient.zip_code`).
 """
+from collections.abc import Iterable
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
@@ -31,59 +31,43 @@ class DeliveryService(StrEnum):
     URGENT = "URGENTE"
 
 
-# --- Input: export structure, no business rules -----------------------------
-
-class RecipientInput(BaseModel):
+class Recipient(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
-    name: str = Field(alias="razon_social")
-    street: str = Field(alias="direccion")
-    city: str = Field(alias="localidad")
-    province: str = Field(alias="provincia")
-    zip_code: str = Field(alias="codigo_postal")
+    name: NonEmptyStr = Field(alias="razon_social")
+    street: NonEmptyStr = Field(alias="direccion")
+    city: NonEmptyStr = Field(alias="localidad")
+    province: NonEmptyStr = Field(alias="provincia")
+    zip_code: NonEmptyStr = Field(alias="codigo_postal")
     phone: str | None = Field(default=None, alias="telefono")
 
 
-class DeliveryNoteInput(BaseModel):
+class DeliveryNote(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
-    note_number: str = Field(alias="nro_remito")
-    note_date: str = Field(alias="fecha_remito")
-    customer: str = Field(alias="cliente")
-    recipient: RecipientInput = Field(alias="destinatario")
-    packages: int = Field(alias="bultos")
-    weight_kg: float | str = Field(alias="peso_kg")
-    volume_m3: float = Field(alias="volumen_m3")
-    declared_value: float = Field(alias="valor_declarado")
-    carrier: str = Field(alias="transportista")
-    service: str = Field(alias="servicio")
+    note_number: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^R-\d{8}$")] = (
+        Field(alias="nro_remito")
+    )
+    note_date: date = Field(alias="fecha_remito")
+    customer: NonEmptyStr = Field(alias="cliente")
+    recipient: Recipient = Field(alias="destinatario")
+    packages: int = Field(alias="bultos", ge=1)
+    weight_kg: Number = Field(alias="peso_kg", gt=0)
+    volume_m3: Number = Field(alias="volumen_m3", ge=0)
+    declared_value: Number = Field(alias="valor_declarado", ge=0)
+    carrier: NonEmptyStr = Field(alias="transportista")
+    service: DeliveryService = Field(alias="servicio")
     notes: str = Field(default="", alias="observaciones")
 
-    def to_delivery_note(self) -> "DeliveryNote":
-        """Applies the business rules. Raises `ValidationError` if they are not met."""
-        return DeliveryNote.model_validate(self.model_dump())
+
+_NAME_OF_ALIAS = {
+    field.alias: name
+    for model in (DeliveryNote, Recipient)
+    for name, field in model.model_fields.items()
+    if field.alias
+}
 
 
-# --- Domain: validated delivery note ----------------------------------------
-
-class Recipient(BaseModel):
-    name: NonEmptyStr
-    street: NonEmptyStr
-    city: NonEmptyStr
-    province: NonEmptyStr
-    zip_code: NonEmptyStr
-    phone: str | None = None
-
-
-class DeliveryNote(BaseModel):
-    note_number: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^R-\d{8}$")]
-    note_date: date
-    customer: NonEmptyStr
-    recipient: Recipient
-    packages: Annotated[int, Field(ge=1)]
-    weight_kg: Annotated[Number, Field(gt=0)]
-    volume_m3: Annotated[Number, Field(ge=0)]
-    declared_value: Annotated[Number, Field(ge=0)]
-    carrier: NonEmptyStr
-    service: DeliveryService
-    notes: str = ""
+def field_path(location: Iterable) -> str:
+    """('destinatario', 'codigo_postal') -> 'recipient.zip_code'."""
+    return ".".join(_NAME_OF_ALIAS.get(str(part), str(part)) for part in location)

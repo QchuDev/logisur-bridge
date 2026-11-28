@@ -1,6 +1,6 @@
 import pytest
 
-from app.transform import normalize_province, to_shipment_payload
+from app.adapters.expreso.mapper import normalize_province, to_shipment_payload
 from tests.helpers import PROVINCES, make_note
 
 
