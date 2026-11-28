@@ -5,8 +5,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.adapters.expreso.client import ExpresoClient
+from app.api import batches, events, shipments
 from app.config.settings import Settings, get_settings
-from app.controllers import batches_controller, events_controller, shipments_controller
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -34,9 +34,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_methods=["GET", "POST"],
         allow_headers=["*"],
     )
-    app.include_router(shipments_controller.router)
-    app.include_router(batches_controller.router)
-    app.include_router(events_controller.router)
+    app.include_router(shipments.router)
+    app.include_router(batches.router)
+    app.include_router(events.router)
     return app
 
 
