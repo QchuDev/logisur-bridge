@@ -3,7 +3,7 @@
 Habla con la API de Expreso Andino. Se encarga de la autenticación, los reintentos y de convertir las respuestas HTTP en DTOs. No decide qué hacer con cada resultado: eso lo hace el servicio.
 
 Archivos:
-- `app/clients/expreso_client.py`: el cliente HTTP.
+- `app/adapters/expreso/client.py`: el cliente HTTP.
 - `app/services/ports.py`: la interfaz `ShipmentGateway`, de la que dependen los servicios.
 
 La documentación de la API de Expreso está en `docs/consigna/caso-expreso-kit/API.md`.

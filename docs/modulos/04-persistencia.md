@@ -21,7 +21,7 @@ Solo se agregan filas, nunca se modifican.
 Tiene índices por `batch_id`, `note_number` y `tracking_id`. La base usa el modo `WAL` de SQLite, para que una lectura no bloquee a una escritura.
 
 ## `EventRepository`
-Archivo: `app/repositories/event_repository.py`.
+Archivo: `app/adapters/sqlite_store.py`.
 
 | Método | Qué hace |
 | --- | --- |

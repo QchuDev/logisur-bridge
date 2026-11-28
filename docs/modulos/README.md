@@ -6,12 +6,12 @@ El backend recibe remitos de LogiSur, crea en Expreso Andino los envíos de los 
 
 | Documento | Responsabilidad | Código |
 | --- | --- | --- |
-| [01-api.md](01-api.md) | Recibir las peticiones HTTP y armar las dependencias | `app/main.py`, `app/controllers/`, `app/dependencies.py`, `app/config/` |
+| [01-api.md](01-api.md) | Recibir las peticiones HTTP y armar las dependencias | `app/main.py`, `app/api/`, `app/dependencies.py`, `app/config/` |
 | [02-dominio.md](02-dominio.md) | Modelos de datos: remitos, eventos, resultados y respuestas de Expreso | `app/domain/` |
 | [03-servicios.md](03-servicios.md) | La lógica: filtrar, validar, crear el envío y registrar | `app/services/` |
-| [04-persistencia.md](04-persistencia.md) | Guardar y leer los eventos en SQLite | `app/repositories/` |
-| [05-cliente-expreso.md](05-cliente-expreso.md) | Hablar con la API de Expreso Andino | `app/clients/`, `app/services/ports.py` |
-| [06-reglas-de-negocio.md](06-reglas-de-negocio.md) | Reconocer el transportista y transformar al formato de la API | `app/carrier_matching.py`, `app/transform.py` |
+| [04-persistencia.md](04-persistencia.md) | Guardar y leer los eventos en SQLite | `app/adapters/sqlite_store.py` |
+| [05-cliente-expreso.md](05-cliente-expreso.md) | Hablar con la API de Expreso Andino | `app/adapters/expreso/`, `app/services/ports.py` |
+| [06-reglas-de-negocio.md](06-reglas-de-negocio.md) | Reconocer el transportista y transformar al formato de la API | `app/domain/carrier.py`, `app/adapters/expreso/mapper.py` |
 
 ## Flujo completo
 

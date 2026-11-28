@@ -78,9 +78,9 @@ Un evento es un hecho registrado. Solo se agregan, nunca se modifican. Las colum
 
 `ApiCallDetail` es el mismo para los seis eventos que implican una llamada a Expreso, así que la respuesta se guarda siempre con el mismo formato. `refresh` está previsto para una operación que todavía no existe: hoy solo se registra `submit`.
 
-## `app/domain/results.py`: lo que devuelve la API
-- `SubmitResult`: `batch_id`, `received`, `ignored`, `invalid`, `duplicates`, `sent`, `already_existed`, `rejected`, `failed`. Se calcula a partir de los eventos del lote. `sent` cuenta los envíos que Expreso creó (`201`) y `already_existed` los que ya tenía (`409`).
-- `BatchReport`: el log de un lote (`GET /batches/{batch_id}`): `finished`, `counts` y la lista de `events`.
+## `app/services/results.py` y `app/api/schemas.py`: lo que devuelve la API
+- `SubmitResult` (`app/services/results.py`): `batch_id`, `received`, `ignored`, `invalid`, `duplicates`, `sent`, `already_existed`, `rejected`, `failed`. Se calcula a partir de los eventos del lote. `sent` cuenta los envíos que Expreso creó (`201`) y `already_existed` los que ya tenía (`409`).
+- `BatchReport` (`app/api/schemas.py`): el log de un lote (`GET /batches/{batch_id}`): `finished`, `counts` y la lista de `events`.
 
 ## `app/domain/dto.py`: respuestas de la API de Expreso
 Modelan lo que devuelve Expreso, según `API.md`.

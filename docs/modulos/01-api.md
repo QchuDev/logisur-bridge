@@ -4,8 +4,9 @@ Recibe las peticiones HTTP, las pasa al servicio y arma las dependencias. No tie
 
 ## Archivos
 - `app/main.py`: crea la aplicación FastAPI (`create_app`), el cliente de Expreso en el `lifespan`, CORS y los routers.
-- `app/controllers/shipments_controller.py`: el endpoint que crea los envíos.
-- `app/controllers/batches_controller.py`: el endpoint de lectura del log de un lote.
+- `app/api/shipments.py`: los endpoints de envíos (crear, listar y refrescar).
+- `app/api/batches.py` y `app/api/events.py`: los endpoints de lectura de lotes y eventos.
+- `app/api/schemas.py`: los cuerpos que devuelven los endpoints de lectura.
 - `app/dependencies.py`: arma el repositorio y el servicio que usan los controllers.
 - `app/config/settings.py`: la configuración que cambia con el despliegue (variables de entorno).
 - `app/config/rules.py`: datos fijos del negocio (transportista, alias de provincias, servicios, límites).
@@ -46,7 +47,7 @@ Devuelve el log de un lote. Solo lectura: los eventos los escribe el servicio.
 FastAPI las arma con `Depends` en cada petición. Están en `app/dependencies.py`:
 
 ```
-get_event_repository ──► get_shipment_service ──► ShipmentService (+ un ExpresoClient nuevo)
+get_event_repository ──► get_shipment_service ──► ShipmentService (+ el ExpresoClient de app.state)
 ```
 
 - `get_event_repository` usa `lru_cache`: se crea una sola vez y apunta a `DB_PATH` (por defecto `data/logisur.db`).
