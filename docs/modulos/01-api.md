@@ -3,11 +3,12 @@
 Recibe las peticiones HTTP, las pasa al servicio y arma las dependencias. No tiene lógica de negocio.
 
 ## Archivos
-- `app/main.py`: crea la aplicación FastAPI y registra los routers.
+- `app/main.py`: crea la aplicación FastAPI (`create_app`), el cliente de Expreso en el `lifespan`, CORS y los routers.
 - `app/controllers/shipments_controller.py`: el endpoint que crea los envíos.
 - `app/controllers/batches_controller.py`: el endpoint de lectura del log de un lote.
-- `app/dependencies.py`: arma el repositorio, el servicio y el cliente que usan los controllers.
-- `app/config.py`: la configuración.
+- `app/dependencies.py`: arma el repositorio y el servicio que usan los controllers.
+- `app/config/settings.py`: la configuración que cambia con el despliegue (variables de entorno).
+- `app/config/rules.py`: datos fijos del negocio (transportista, alias de provincias, servicios, límites).
 
 ## Endpoints
 
@@ -48,18 +49,26 @@ FastAPI las arma con `Depends` en cada petición. Están en `app/dependencies.py
 get_event_repository ──► get_shipment_service ──► ShipmentService (+ un ExpresoClient nuevo)
 ```
 
-- `get_event_repository` usa `lru_cache`: se crea una sola vez y apunta a `data/logisur.db`.
+- `get_event_repository` usa `lru_cache`: se crea una sola vez y apunta a `DB_PATH` (por defecto `data/logisur.db`).
+- El cliente de Expreso no se crea acá: lo crea `create_app` al arrancar, lo guarda en `app.state` y lo cierra al apagar. `get_shipment_service` lo toma de ahí.
 - Las pruebas reemplazan estas funciones con `app.dependency_overrides` para usar una base temporal y un gateway falso.
 
 ## Configuración
-`app/config.py` lee variables de entorno o el archivo `.env` (que no se commitea; el modelo es `.env.example`).
+Hay dos lugares, según lo que cambie:
+- `app/config/settings.py` lee variables de entorno o el archivo `.env` (que no se commitea; el modelo es `.env.example`). Cambia con el despliegue.
+- `app/config/rules.py` tiene datos fijos del negocio: nombre del transportista, alias de provincias, mapeo de servicios, códigos HTTP reintentables y límites de paginación. Los módulos con lógica los importan y no repiten literales.
 
 | Variable | Obligatoria | Por defecto |
 | --- | --- | --- |
 | `EXPRESO_API_KEY` | sí | ninguno: nunca queda en el código |
 | `EXPRESO_BASE_URL` | no | `http://localhost:9000` |
+| `EXPRESO_TIMEOUT_SECONDS` | no | `10` |
+| `EXPRESO_MAX_ATTEMPTS` | no | `3` (intentos por llamada, reintentos incluidos) |
+| `EXPRESO_BACKOFF_SECONDS` | no | `0.5` (espera antes del primer reintento; se duplica) |
+| `DB_PATH` | no | `data/logisur.db` |
+| `CORS_ORIGINS` | no | `http://localhost:5173` (varios, separados por coma) |
 
-El puerto 9000 evita chocar con el 8000, que usa este backend: `python3 expreso_api.py 9000`.
+Si falta `EXPRESO_API_KEY`, la app no arranca y lo dice al importarse. El puerto 9000 evita chocar con el 8000, que usa este backend: `python3 expreso_api.py 9000`.
 
 ## Cómo correrlo
 Desde la raíz del repo:

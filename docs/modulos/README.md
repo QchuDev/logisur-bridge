@@ -6,7 +6,7 @@ El backend recibe remitos de LogiSur, crea en Expreso Andino los envíos de los 
 
 | Documento | Responsabilidad | Código |
 | --- | --- | --- |
-| [01-api.md](01-api.md) | Recibir las peticiones HTTP y armar las dependencias | `app/main.py`, `app/controllers/`, `app/dependencies.py`, `app/config.py` |
+| [01-api.md](01-api.md) | Recibir las peticiones HTTP y armar las dependencias | `app/main.py`, `app/controllers/`, `app/dependencies.py`, `app/config/` |
 | [02-dominio.md](02-dominio.md) | Modelos de datos: remitos, eventos, resultados y respuestas de Expreso | `app/domain/` |
 | [03-servicios.md](03-servicios.md) | La lógica: filtrar, validar, crear el envío y registrar | `app/services/` |
 | [04-persistencia.md](04-persistencia.md) | Guardar y leer los eventos en SQLite | `app/repositories/` |

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import httpx
 from pydantic import ValidationError
 
-from app.config import get_settings
+from app.config.rules import RETRYABLE_STATUS
 from app.domain.dto import (
     ApiResult,
     DuplicateShipmentResponse,
@@ -16,8 +16,6 @@ from app.domain.dto import (
     ValidationErrorResponse,
 )
 from app.services.ports import CreateShipmentBody
-
-RETRYABLE_STATUS = {500, 503}
 
 
 @dataclass(frozen=True)
@@ -34,26 +32,30 @@ class ExpresoClient:
 
     Retries 500, 503 and connection errors with backoff. No method raises for an
     HTTP error: the interpreted body, the HTTP status, the attempts and the raw
-    answer come back in an `ApiResult`.
+    answer come back in an `ApiResult`. Whoever creates the client closes it.
     """
 
     def __init__(
         self,
-        base_url: str | None = None,
-        api_key: str | None = None,
-        max_attempts: int = 3,
-        backoff_seconds: float = 0.5,
+        *,
+        base_url: str,
+        api_key: str,
+        timeout: float,
+        max_attempts: int,
+        backoff_seconds: float,
         transport: httpx.BaseTransport | None = None,
     ):
-        settings = get_settings()
         self._http = httpx.Client(
-            base_url=base_url or settings.expreso_base_url,
-            headers={"X-Api-Key": api_key or settings.expreso_api_key},
-            timeout=10.0,
+            base_url=base_url,
+            headers={"X-Api-Key": api_key},
+            timeout=timeout,
             transport=transport,
         )
         self._max_attempts = max_attempts
         self._backoff_seconds = backoff_seconds
+
+    def close(self) -> None:
+        self._http.close()
 
     def get_provinces(self) -> ApiResult[ProvincesResponse | ErrorResponse]:
         """GET /v1/provinces."""

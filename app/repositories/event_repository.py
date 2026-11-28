@@ -5,9 +5,8 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
+from app.config.rules import BATCHES_DEFAULT_LIMIT, EVENTS_DEFAULT_LIMIT
 from app.domain.event import Event, EventType, NewEvent
-
-DEFAULT_DB_PATH = Path("data/logisur.db")
 
 EVENT_COLUMNS = (
     "id, batch_id, occurred_at, type, note_number, tracking_id, shipment_status, detail"
@@ -40,7 +39,7 @@ def _to_event(row: tuple) -> Event:
 class EventRepository:
     """Append-only record of what happened. A batch is just the `batch_id` its events share."""
 
-    def __init__(self, db_path: Path = DEFAULT_DB_PATH, clock: Callable[[], datetime] = _utc_now):
+    def __init__(self, db_path: Path, clock: Callable[[], datetime] = _utc_now):
         self._db_path = db_path
         self._clock = clock
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -147,7 +146,7 @@ class EventRepository:
         batch_id: str | None = None,
         note_number: str | None = None,
         tracking_id: str | None = None,
-        limit: int = 100,
+        limit: int = EVENTS_DEFAULT_LIMIT,
         offset: int = 0,
     ) -> list[Event]:
         """Events matching every filter that is given, newest first."""
@@ -165,7 +164,7 @@ class EventRepository:
             ).fetchall()
         return [_to_event(r) for r in rows]
 
-    def list_batches(self, limit: int = 50) -> list[dict]:
+    def list_batches(self, limit: int = BATCHES_DEFAULT_LIMIT) -> list[dict]:
         """The latest batches: id, start, whether they finished, which operation, counts."""
         with self._connection() as conn:
             batches = conn.execute(

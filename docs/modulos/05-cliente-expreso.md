@@ -32,13 +32,13 @@ Está en `app/domain/dto.py`. Además de la respuesta interpretada, guarda cómo
 Si Expreso respondió algo que no tiene la forma esperada (por ejemplo, un `201` sin `tracking_id`), el `body` es un `ErrorResponse` con `error="unexpected_response"`, y `http_status` y `raw` conservan lo recibido. Si la respuesta no es JSON, el `body` es un `ErrorResponse` con `error="http_<código>"`.
 
 ## Configuración
-Toma la URL base y la API key de `app/config.py`. La key se envía en el header `X-Api-Key` de cada llamada.
+Recibe la URL base, la API key, el timeout, los intentos y la espera por constructor. Los valores salen de `app/config/settings.py` y los arma `create_app` en `app/main.py`; el cliente no lee la configuración. La key se envía en el header `X-Api-Key` de cada llamada. Quien crea el cliente lo cierra con `close()`.
 
 ## Reintentos
 Un método interno, `_send`, reintenta ante `500`, `503` y errores de conexión:
 
-- Hasta **3 intentos** en total.
-- Espera creciente entre intentos: 0,5 s y 1 s.
+- Hasta **`EXPRESO_MAX_ATTEMPTS`** intentos en total (3 por defecto).
+- Espera creciente entre intentos: `EXPRESO_BACKOFF_SECONDS` y el doble (0,5 s y 1 s por defecto).
 - Si se agotan, queda como resultado el último: la última respuesta, o `connection_error` si el último intento no tuvo respuesta.
 - Los demás códigos (`201`, `409`, `422`, `401`, `404`…) no se reintentan.
 

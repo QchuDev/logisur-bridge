@@ -24,6 +24,9 @@ def make_client(handler, max_attempts=3) -> tuple[ExpresoClient, list[httpx.Requ
         return handler(request, len(requests))
 
     client = ExpresoClient(
+        base_url="http://expreso.test",
+        api_key="test-key",
+        timeout=10.0,
         max_attempts=max_attempts,
         backoff_seconds=0,
         transport=httpx.MockTransport(record),

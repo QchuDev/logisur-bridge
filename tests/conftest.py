@@ -1,10 +1,14 @@
 import json
+import os
 from pathlib import Path
+
+# `app.main` reads the settings when it is imported, and the API key has no default.
+os.environ.setdefault("EXPRESO_API_KEY", "test-key")
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.config import get_settings
+from app.config.settings import get_settings
 from app.dependencies import get_event_repository, get_shipment_service
 from app.main import app
 from app.repositories.event_repository import EventRepository
