@@ -2,11 +2,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
+from app.adapters.sqlite_store import EventRepository
 from app.dependencies import get_event_repository, get_shipment_service
 from app.domain.delivery_note import DeliveryNoteInput
 from app.domain.dto import ExpresoShipmentStatus
 from app.domain.results import RefreshResult, ShipmentState, SubmitResult
-from app.repositories.event_repository import EventRepository
 from app.services.shipment_service import ShipmentService
 
 router = APIRouter(prefix="/shipments", tags=["shipments"])

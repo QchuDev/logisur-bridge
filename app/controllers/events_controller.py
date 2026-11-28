@@ -2,10 +2,10 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
 
+from app.adapters.sqlite_store import EventRepository
 from app.config.rules import EVENTS_DEFAULT_LIMIT, EVENTS_MAX_LIMIT
 from app.dependencies import get_event_repository
 from app.domain.event import Event, EventType
-from app.repositories.event_repository import EventRepository
 
 router = APIRouter(prefix="/events", tags=["events"])
 

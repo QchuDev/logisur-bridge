@@ -2,10 +2,10 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+from app.adapters.sqlite_store import EventRepository
 from app.config.rules import BATCHES_DEFAULT_LIMIT, BATCHES_MAX_LIMIT
 from app.dependencies import get_event_repository
 from app.domain.results import BatchReport, BatchSummary
-from app.repositories.event_repository import EventRepository
 
 router = APIRouter(prefix="/batches", tags=["batches"])
 

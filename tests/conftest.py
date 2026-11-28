@@ -8,10 +8,10 @@ os.environ.setdefault("EXPRESO_API_KEY", "test-key")
 import pytest
 from fastapi.testclient import TestClient
 
+from app.adapters.sqlite_store import EventRepository
 from app.config.settings import get_settings
 from app.dependencies import get_event_repository, get_shipment_service
 from app.main import app
-from app.repositories.event_repository import EventRepository
 from app.services.shipment_service import ShipmentService
 from tests.fakes import FakeGateway
 

@@ -4,8 +4,8 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 
+from app.adapters.sqlite_store import EventRepository
 from app.config.settings import get_settings
-from app.repositories.event_repository import EventRepository
 from app.services.shipment_service import ShipmentService
 
 

@@ -3,6 +3,7 @@ import uuid
 from pydantic import ValidationError
 
 from app.adapters.expreso.mapper import to_shipment_payload
+from app.adapters.sqlite_store import EventRepository
 from app.domain.carrier import is_same_carrier
 from app.domain.delivery_note import DeliveryNote, DeliveryNoteInput
 from app.domain.dto import (
@@ -24,7 +25,6 @@ from app.domain.event import (
     NewEvent,
 )
 from app.domain.results import RefreshResult, SubmitResult
-from app.repositories.event_repository import EventRepository
 from app.services.ports import ShipmentGateway
 
 
