@@ -1,6 +1,6 @@
 # ADR-003 · Estructura plana en capas con FastAPI y SQLite
 
-- Estado: aceptada
+- Estado: aceptada, con las carpetas reemplazadas por [ADR-006](ADR-006-log-de-llamadas-y-envios.md): hoy son `api/`, `services/`, `domain/`, `adapters/` y `config/`. Sigue vigente lo demás (sin `src/`, SQLite de la librería estándar, dependencias por constructor, una conexión por operación).
 - Supuesto relacionado: [02 · Carga de remitos](../supuestos/02-carga-de-remitos.md)
 
 ## Contexto

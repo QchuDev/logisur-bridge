@@ -174,7 +174,7 @@ def main() -> int:
 
         wait_until_up("Expreso API", f"http://127.0.0.1:{args.expreso_port}/v1/provinces",
                       expreso, expreso_log)
-        wait_until_up("backend", f"http://127.0.0.1:{args.backend_port}/openapi.json",
+        wait_until_up("backend", f"http://127.0.0.1:{args.backend_port}/",
                       backend, backend_log)
         print(f"Expreso API on :{args.expreso_port}, backend on :{args.backend_port}")
 

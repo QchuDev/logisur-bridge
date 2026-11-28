@@ -49,7 +49,7 @@ def test_an_allowed_origin_gets_the_cors_headers_and_another_one_does_not():
     with TestClient(app) as client:
         allowed = client.options("/shipments", headers={"Origin": "http://monitor.test", **preflight})
         other = client.options("/shipments", headers={"Origin": "http://evil.test", **preflight})
-        simple = client.get("/openapi.json", headers={"Origin": "http://monitor.test"})
+        simple = client.get("/nope", headers={"Origin": "http://monitor.test"})  # any path, no database
 
     assert allowed.status_code == 200
     assert allowed.headers["access-control-allow-origin"] == "http://monitor.test"

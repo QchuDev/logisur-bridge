@@ -17,10 +17,14 @@ services:
   backend:
     build: .
     env_file:
-      - path: .env  # EXPRESO_API_KEY; copy .env.example to .env and fill it in
+      - path: .env  # optional: any variable of .env.example (the key, the CORS origins...)
         required: false
     environment:
       EXPRESO_BASE_URL: http://expreso:9000
+      # The key the Expreso test API of the challenge kit accepts (it is in its API.md): it lets
+      # `docker compose up` work without a .env. Put your own in .env for another Expreso.
+      EXPRESO_API_KEY: ${EXPRESO_API_KEY:-andino-test-7f3a91}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     # The database lives in memory: every start is clean, like the Expreso test API,

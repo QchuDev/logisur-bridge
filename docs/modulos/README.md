@@ -46,7 +46,7 @@ remitos (export JSON o lista)
 - **Envío (`shipments`):** una fila por envío que Expreso conoce, con los datos enviados y su último estado.
 - **Estado de un envío:** lo informa Expreso (`CREATED`, `IN_TRANSIT`, `DELIVERED` o `EXCEPTION`) y queda en `shipments`; cada consulta queda además en el log.
 - **Idempotencia:** la da Expreso. Un remito que ya existe vuelve como `409` con su `tracking_id`, así que reenviar el mismo export no duplica nada.
-- **Decisiones de diseño:** en `docs/adr/` (las ADR-004 y ADR-005 están reemplazadas; ver el plan de refactor) y los supuestos en `docs/supuestos/`.
+- **Decisiones de diseño:** en `docs/adr/` (la vigente sobre qué se guarda es la [ADR-006](../adr/ADR-006-log-de-llamadas-y-envios.md); la 002, la 004 y la 005 quedan como historia) y los supuestos en `docs/supuestos/`.
 
 ## Pruebas
 
