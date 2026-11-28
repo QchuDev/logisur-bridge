@@ -3,8 +3,8 @@ from datetime import date, datetime
 
 from pydantic import BaseModel
 
-from app.domain.dto import ExpresoShipmentStatus
 from app.domain.event import Event
+from app.domain.shipment_status import ExpresoShipmentStatus
 
 
 class ShipmentState(BaseModel):

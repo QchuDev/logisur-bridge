@@ -3,14 +3,9 @@
 These tests are the safety net of the refactor: while code moves between modules
 they must pass without being edited. They only use the endpoints and the fake gateway.
 """
-from app.domain.dto import (
-    ErrorResponse,
-    ExpresoShipmentStatus,
-    FieldError,
-    ValidationErrorResponse,
-)
+from app.domain.shipment_status import ExpresoShipmentStatus
 from tests.fakes import status_result
-from tests.helpers import api_result, raw_note
+from tests.helpers import call_result, failure, raw_note
 
 
 def test_a_full_day_through_the_api(client, gateway, sample_export):
@@ -60,19 +55,12 @@ def test_a_full_day_through_the_api(client, gateway, sample_export):
 
 
 def test_what_happens_to_notes_that_do_not_become_a_shipment(client, gateway):
-    gateway.create_overrides["R-10000002"] = api_result(
-        ValidationErrorResponse(
-            error="validation_error",
-            details=[FieldError(field="recipient.zip_code", message="required")],
-        ),
-        http_status=422,
-        raw={"error": "validation_error",
-             "details": [{"field": "recipient.zip_code", "message": "required"}]},
+    gateway.create_overrides["R-10000002"] = call_result(
+        422,
+        {"error": "validation_error",
+         "details": [{"field": "recipient.zip_code", "message": "required"}]},
     )
-    gateway.create_overrides["R-10000003"] = api_result(
-        ErrorResponse(error="service_unavailable"), http_status=503, attempts=3,
-        raw={"error": "service_unavailable"},
-    )
+    gateway.create_overrides["R-10000003"] = failure(503, "service_unavailable", attempts=3)
     notes = [
         raw_note(nro_remito="R-10000001"),
         raw_note(nro_remito="R-10000002"),  # Expreso answers 422
@@ -106,9 +94,7 @@ def test_what_happens_to_notes_that_do_not_become_a_shipment(client, gateway):
 
 
 def test_without_provinces_nothing_is_sent_and_the_batch_still_closes(client, gateway):
-    gateway.provinces_result = api_result(
-        ErrorResponse(error="service_unavailable"), http_status=503, attempts=3
-    )
+    gateway.provinces_result = failure(503, "service_unavailable", attempts=3)
 
     result = client.post("/shipments", json=[raw_note(nro_remito="R-10000001")]).json()
 

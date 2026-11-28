@@ -10,7 +10,14 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, model_validator
 
-from app.domain.dto import ExpresoShipmentStatus, FieldError
+from app.domain.shipment_status import ExpresoShipmentStatus
+
+
+class FieldError(BaseModel):
+    """One thing wrong with a note: the field and why."""
+
+    field: str
+    message: str
 
 
 class EventType(StrEnum):

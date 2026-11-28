@@ -1,16 +1,17 @@
 import pytest
 from pydantic import ValidationError
 
-from app.domain.dto import ExpresoShipmentStatus, FieldError
 from app.domain.event import (
     ApiCallDetail,
     BatchFinishedDetail,
     DuplicateDetail,
     EventType,
+    FieldError,
     IgnoredDetail,
     InvalidDetail,
     NewEvent,
 )
+from app.domain.shipment_status import ExpresoShipmentStatus
 
 CALL = ApiCallDetail(http_status=201, attempts=1)
 

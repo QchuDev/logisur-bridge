@@ -4,15 +4,16 @@ from datetime import UTC, datetime, timedelta, timezone
 import pytest
 
 from app.adapters.sqlite_store import EventRepository
-from app.domain.dto import ExpresoShipmentStatus, FieldError
 from app.domain.event import (
     ApiCallDetail,
     BatchFinishedDetail,
     EventType,
+    FieldError,
     IgnoredDetail,
     InvalidDetail,
     NewEvent,
 )
+from app.domain.shipment_status import ExpresoShipmentStatus
 
 CALL = ApiCallDetail(
     http_status=201,

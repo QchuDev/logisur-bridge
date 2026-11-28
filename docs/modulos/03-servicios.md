@@ -13,7 +13,7 @@ Toma los remitos de un export y crea sus envíos en Expreso. **No guarda remitos
 1. **¿Es Expreso Andino?** Se compara con `is_same_carrier`. Si no lo es, evento `IGNORED` con el transportista original. No se valida.
 2. **¿Cumple las reglas?** Se llama a `to_delivery_note()`. Si falla, evento `INVALID` con los errores y el remito crudo.
 3. **¿Ya apareció en este mismo envío?** Si el número está repetido, evento `DUPLICATE` con la posición de la primera aparición. Solo se envía la primera.
-4. **Provincias:** se leen de Expreso una vez por envío y se recuerda el resultado.
+4. **Provincias:** se leen de Expreso una vez por envío (`functools.cache` sobre el gateway) y se recuerda el resultado, también si falló.
 5. **Transformación:** se arma el cuerpo de `POST /v1/shipments`.
 6. **Creación del envío** y su resultado:
 

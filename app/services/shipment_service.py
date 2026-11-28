@@ -1,4 +1,6 @@
 import uuid
+from collections.abc import Callable
+from functools import cache
 
 from pydantic import ValidationError
 
@@ -6,39 +8,30 @@ from app.adapters.expreso.mapper import to_shipment_payload
 from app.adapters.sqlite_store import EventRepository
 from app.domain.carrier import is_same_carrier
 from app.domain.delivery_note import DeliveryNote, DeliveryNoteInput
-from app.domain.dto import (
-    ApiResult,
-    DuplicateShipmentResponse,
-    FieldError,
-    ProvincesResponse,
-    ShipmentCreatedResponse,
-    ShipmentStatusResponse,
-    ValidationErrorResponse,
-)
 from app.domain.event import (
     ApiCallDetail,
     BatchFinishedDetail,
     DuplicateDetail,
     EventType,
+    FieldError,
     IgnoredDetail,
     InvalidDetail,
     NewEvent,
 )
-from app.services.ports import ShipmentGateway
+from app.domain.shipment_status import ExpresoShipmentStatus
+from app.services.ports import CallResult, ShipmentGateway
 from app.services.results import RefreshResult, SubmitResult
 
+Provinces = Callable[[], CallResult]
 
-class _Provinces:
-    """Reads the provinces of Expreso once per submission, and remembers the outcome."""
 
-    def __init__(self, gateway: ShipmentGateway):
-        self._gateway = gateway
-        self._result: ApiResult | None = None
-
-    def get(self) -> ApiResult:
-        if self._result is None:
-            self._result = self._gateway.get_provinces()
-        return self._result
+def _rejection_reason(body: dict) -> str:
+    """Why Expreso refused the data: its field errors, or its own `error` if it gave none."""
+    details = body.get("details")
+    fields = [
+        f"{d.get('field')}: {d.get('message')}" for d in details if isinstance(d, dict)
+    ] if isinstance(details, list) else []
+    return "; ".join(fields) or body["error"]
 
 
 class ShipmentService:
@@ -61,7 +54,7 @@ class ShipmentService:
         so a batch that is cut short keeps what it did, and stays unfinished.
         """
         batch_id = uuid.uuid4().hex
-        provinces = _Provinces(self._gateway)
+        provinces = cache(self._gateway.get_provinces)  # read once per submission, failure included
         first_seen: dict[str, int] = {}
 
         for position, item in enumerate(inputs):
@@ -114,7 +107,7 @@ class ShipmentService:
         item: DeliveryNoteInput,
         position: int,
         first_seen: dict[str, int],
-        provinces: _Provinces,
+        provinces: Provinces,
     ) -> list[NewEvent]:
         if not is_same_carrier(item.carrier):
             return [
@@ -154,55 +147,51 @@ class ShipmentService:
 
         return self._create_shipment(note, provinces)
 
-    def _create_shipment(self, note: DeliveryNote, provinces: _Provinces) -> list[NewEvent]:
+    def _create_shipment(self, note: DeliveryNote, provinces: Provinces) -> list[NewEvent]:
         number = note.note_number
 
-        read = provinces.get()
-        if not isinstance(read.body, ProvincesResponse):
+        read = provinces()
+        if read.error is not None:
             detail = ApiCallDetail(
                 http_status=read.http_status,
                 attempts=read.attempts,
-                response=read.raw,
-                error=f"provinces_unavailable: {read.body.error}",
+                response=read.body,
+                error=f"provinces_unavailable: {read.error}",
             )
             return [NewEvent(type=EventType.FAILED, detail=detail, note_number=number)]
 
         try:
-            payload = to_shipment_payload(note, read.body.provinces)
+            payload = to_shipment_payload(note, read.body["provinces"])
         except ValueError as exc:
             detail = ApiCallDetail(error=str(exc))  # no call was made
             return [NewEvent(type=EventType.REJECTED, detail=detail, note_number=number)]
 
         created = self._gateway.create_shipment(payload)
-        body = created.body
 
         def call_detail(error: str | None = None) -> ApiCallDetail:
             return ApiCallDetail(
                 http_status=created.http_status,
                 attempts=created.attempts,
                 request=payload,
-                response=created.raw,
+                response=created.body,
                 error=error,
             )
 
-        if isinstance(body, ShipmentCreatedResponse):
-            type_, tracking_id = EventType.SENT, body.tracking_id
-        elif isinstance(body, DuplicateShipmentResponse):
-            type_, tracking_id = EventType.ALREADY_EXISTED, body.tracking_id
-        elif isinstance(body, ValidationErrorResponse):
-            reason = "; ".join(f"{d.field}: {d.message}" for d in body.details)
+        if created.error is not None:
+            return [
+                NewEvent(type=EventType.FAILED, detail=call_detail(created.error), note_number=number)
+            ]
+        if created.http_status == 422:
             return [
                 NewEvent(
                     type=EventType.REJECTED,
-                    detail=call_detail(reason or body.error),
+                    detail=call_detail(_rejection_reason(created.body)),
                     note_number=number,
                 )
             ]
-        else:
-            return [
-                NewEvent(type=EventType.FAILED, detail=call_detail(body.error), note_number=number)
-            ]
 
+        type_ = EventType.SENT if created.http_status == 201 else EventType.ALREADY_EXISTED
+        tracking_id = created.body["tracking_id"]
         return [
             NewEvent(type=type_, detail=call_detail(), note_number=number, tracking_id=tracking_id),
             self._check_status(number, tracking_id),
@@ -210,25 +199,23 @@ class ShipmentService:
 
     def _check_status(self, note_number: str, tracking_id: str) -> NewEvent:
         checked = self._gateway.get_shipment_status(tracking_id)
-        body = checked.body
-        if isinstance(body, ShipmentStatusResponse):
+        detail = ApiCallDetail(
+            http_status=checked.http_status,
+            attempts=checked.attempts,
+            response=checked.body,
+            error=checked.error,
+        )
+        if checked.error is not None:
             return NewEvent(
-                type=EventType.STATUS_CHECKED,
-                detail=ApiCallDetail(
-                    http_status=checked.http_status, attempts=checked.attempts, response=checked.raw
-                ),
+                type=EventType.STATUS_CHECK_FAILED,
+                detail=detail,
                 note_number=note_number,
                 tracking_id=tracking_id,
-                shipment_status=body.status,
             )
         return NewEvent(
-            type=EventType.STATUS_CHECK_FAILED,
-            detail=ApiCallDetail(
-                http_status=checked.http_status,
-                attempts=checked.attempts,
-                response=checked.raw,
-                error=body.error,
-            ),
+            type=EventType.STATUS_CHECKED,
+            detail=detail,
             note_number=note_number,
             tracking_id=tracking_id,
+            shipment_status=ExpresoShipmentStatus(checked.body["status"]),
         )

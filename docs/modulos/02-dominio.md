@@ -82,16 +82,7 @@ Un evento es un hecho registrado. Solo se agregan, nunca se modifican. Las colum
 - `SubmitResult` (`app/services/results.py`): `batch_id`, `received`, `ignored`, `invalid`, `duplicates`, `sent`, `already_existed`, `rejected`, `failed`. Se calcula a partir de los eventos del lote. `sent` cuenta los envíos que Expreso creó (`201`) y `already_existed` los que ya tenía (`409`).
 - `BatchReport` (`app/api/schemas.py`): el log de un lote (`GET /batches/{batch_id}`): `finished`, `counts` y la lista de `events`.
 
-## `app/domain/dto.py`: respuestas de la API de Expreso
-Modelan lo que devuelve Expreso, según `API.md`.
+## `app/domain/shipment_status.py`: los estados de un envío
+`ExpresoShipmentStatus` tiene los cuatro estados que informa Expreso: `CREATED`, `IN_TRANSIT`, `DELIVERED` y `EXCEPTION`.
 
-| DTO | Respuesta |
-| --- | --- |
-| `ShipmentCreatedResponse` | `201`: `tracking_id` y `external_ref` |
-| `DuplicateShipmentResponse` | `409`: el `external_ref` ya existe; trae su `tracking_id` |
-| `ValidationErrorResponse` (con `FieldError`) | `422`: lista de campos con su mensaje |
-| `ErrorResponse` | Cualquier otro error: `error` y `message` |
-| `ProvincesResponse` | `GET /v1/provinces` |
-| `ShipmentStatusResponse` | `GET /v1/shipments/{tracking_id}`: `status` (`ExpresoShipmentStatus`) y `estimated_delivery` |
-
-`ApiResult` envuelve cualquiera de ellos con lo que se necesita para registrar la llamada: `body`, `http_status`, `attempts` y `raw`. Se explica en [05-cliente-expreso.md](05-cliente-expreso.md).
+Ya no hay un modelo por cada respuesta de Expreso: el cliente devuelve un solo `CallResult` con el JSON tal como llegó (ver [05-cliente-expreso.md](05-cliente-expreso.md)), y `FieldError` (campo y mensaje) quedó en `app/domain/event.py`, junto a `InvalidDetail`.

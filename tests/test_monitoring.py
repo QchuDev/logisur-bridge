@@ -1,11 +1,11 @@
 """What the monitor reads: shipments, events, batches and the refresh."""
 import pytest
 
-from app.domain.dto import ErrorResponse, ExpresoShipmentStatus
 from app.domain.event import EventType, IgnoredDetail, NewEvent
+from app.domain.shipment_status import ExpresoShipmentStatus
 from app.services.shipment_service import ShipmentService
 from tests.fakes import FakeGateway, status_result
-from tests.helpers import api_result, make_input, raw_note
+from tests.helpers import failure, make_input, raw_note
 
 
 def submit(service: ShipmentService, *numbers: str, **changes):
@@ -33,7 +33,7 @@ def test_current_states_keeps_only_the_latest_status_of_each_shipment(events):
 
 
 def test_known_shipments_includes_the_ones_that_already_existed_and_skips_the_rest(events):
-    failed = api_result(ErrorResponse(error="service_unavailable"), http_status=503, attempts=3)
+    failed = failure(503, "service_unavailable", attempts=3)
     gateway = FakeGateway(create_overrides={"R-10000003": failed})
     gateway.created["R-10000002"] = "AND-OLD"
     service = ShipmentService(gateway, events)
@@ -110,9 +110,7 @@ def test_refresh_records_a_failed_check_and_goes_on(events):
     gateway = FakeGateway()
     service = ShipmentService(gateway, events)
     submit(service, "R-10000001", "R-10000002")
-    gateway.status_overrides["AND-R-10000001"] = api_result(
-        ErrorResponse(error="not_found"), http_status=404
-    )
+    gateway.status_overrides["AND-R-10000001"] = failure(404, "not_found")
 
     result = service.refresh()
 

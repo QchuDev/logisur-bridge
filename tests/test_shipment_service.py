@@ -1,16 +1,11 @@
 import pytest
 
 from app.domain.delivery_note import DeliveryNoteInput
-from app.domain.dto import (
-    ErrorResponse,
-    ExpresoShipmentStatus,
-    FieldError,
-    ValidationErrorResponse,
-)
 from app.domain.event import EventType
+from app.domain.shipment_status import ExpresoShipmentStatus
 from app.services.shipment_service import ShipmentService
 from tests.fakes import FakeGateway
-from tests.helpers import api_result, make_input
+from tests.helpers import call_result, failure, make_input
 
 
 def make_service(events, gateway=None) -> tuple[ShipmentService, FakeGateway]:
@@ -156,13 +151,10 @@ def test_a_409_is_a_shipment_that_already_exists_and_its_status_is_checked(event
 
 
 def test_a_422_rejects_the_note_with_the_reasons_and_does_not_check_the_status(events):
-    rejected = api_result(
-        ValidationErrorResponse(
-            error="validation_error",
-            details=[FieldError(field="recipient.zip_code", message="required")],
-        ),
-        http_status=422,
-        raw={"error": "validation_error"},
+    rejected = call_result(
+        422,
+        {"error": "validation_error",
+         "details": [{"field": "recipient.zip_code", "message": "required"}]},
     )
     service, gateway = make_service(events, FakeGateway(create_overrides={"R-10000001": rejected}))
 
@@ -178,10 +170,7 @@ def test_a_422_rejects_the_note_with_the_reasons_and_does_not_check_the_status(e
 
 
 def test_a_server_error_after_the_retries_is_a_failure_and_the_status_is_not_checked(events):
-    failed = api_result(
-        ErrorResponse(error="service_unavailable"),
-        http_status=503, attempts=3, raw={"error": "service_unavailable"},
-    )
+    failed = failure(503, "service_unavailable", attempts=3)
     service, gateway = make_service(events, FakeGateway(create_overrides={"R-10000001": failed}))
 
     result = service.submit([make_input(nro_remito="R-10000001")])
@@ -195,7 +184,7 @@ def test_a_server_error_after_the_retries_is_a_failure_and_the_status_is_not_che
 
 
 def test_no_response_at_all_is_a_failure_without_http_status(events):
-    down = api_result(ErrorResponse(error="connection_error"), http_status=None, attempts=3)
+    down = failure(None, "connection_error", attempts=3)
     service, _ = make_service(events, FakeGateway(create_overrides={"R-10000001": down}))
 
     result = service.submit([make_input(nro_remito="R-10000001")])
@@ -218,7 +207,7 @@ def test_a_province_that_cannot_be_mapped_is_rejected_without_calling_expreso(ev
 
 
 def test_a_failed_status_check_is_recorded_and_the_shipment_stays_sent(events):
-    not_found = api_result(ErrorResponse(error="not_found"), http_status=404, raw={"error": "not_found"})
+    not_found = failure(404, "not_found")
     service, _ = make_service(
         events, FakeGateway(status_overrides={"AND-R-10000001": not_found})
     )
@@ -250,7 +239,7 @@ def test_the_provinces_are_not_read_if_there_is_nothing_to_send(events):
 
 
 def test_without_provinces_every_note_to_send_fails_and_the_batch_still_closes(events):
-    down = api_result(ErrorResponse(error="connection_error"), http_status=None, attempts=3)
+    down = failure(None, "connection_error", attempts=3)
     service, gateway = make_service(events, FakeGateway(provinces=down))
 
     result = service.submit(
@@ -287,7 +276,7 @@ def test_submitting_the_same_notes_again_does_not_duplicate_the_shipments(events
 
 
 def test_a_note_that_failed_is_created_when_the_export_is_submitted_again(events):
-    failed = api_result(ErrorResponse(error="service_unavailable"), http_status=503, attempts=3)
+    failed = failure(503, "service_unavailable", attempts=3)
     gateway = FakeGateway(create_overrides={"R-10000001": failed})
     service, _ = make_service(events, gateway)
     notes = [make_input(nro_remito="R-10000001"), make_input(nro_remito="R-10000002")]

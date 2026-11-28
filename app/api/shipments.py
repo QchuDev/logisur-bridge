@@ -6,7 +6,7 @@ from app.adapters.sqlite_store import EventRepository
 from app.api.schemas import ShipmentState
 from app.dependencies import get_event_repository, get_shipment_service
 from app.domain.delivery_note import DeliveryNoteInput
-from app.domain.dto import ExpresoShipmentStatus
+from app.domain.shipment_status import ExpresoShipmentStatus
 from app.services.results import RefreshResult, SubmitResult
 from app.services.shipment_service import ShipmentService
 
