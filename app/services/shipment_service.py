@@ -24,8 +24,8 @@ from app.domain.event import (
     InvalidDetail,
     NewEvent,
 )
-from app.domain.results import RefreshResult, SubmitResult
 from app.services.ports import ShipmentGateway
+from app.services.results import RefreshResult, SubmitResult
 
 
 class _Provinces:
