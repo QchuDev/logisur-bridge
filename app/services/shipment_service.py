@@ -2,7 +2,7 @@ import uuid
 
 from pydantic import ValidationError
 
-from app.carrier_matching import is_same_carrier
+from app.domain.carrier import is_same_carrier
 from app.domain.delivery_note import DeliveryNote, DeliveryNoteInput
 from app.domain.dto import (
     ApiResult,
