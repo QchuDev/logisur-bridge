@@ -3,6 +3,7 @@ import unicodedata
 
 from app.config.rules import PROVINCE_ALIASES, SERVICE_MAP
 from app.domain.delivery_note import DeliveryNote
+from app.services.ports import UnknownProvince
 
 
 def _key(text: str) -> str:
@@ -14,7 +15,7 @@ def _key(text: str) -> str:
 def normalize_province(raw: str, provinces: list[str]) -> str:
     """Returns the exact name from `provinces` (GET /v1/provinces).
 
-    Raises ValueError if `raw` matches no province, directly or through an alias.
+    Raises `UnknownProvince` if `raw` matches no province, directly or through an alias.
     """
     by_key = {_key(p): p for p in provinces}
     key = _key(raw)
@@ -22,7 +23,7 @@ def normalize_province(raw: str, provinces: list[str]) -> str:
         key = _key(PROVINCE_ALIASES[key])
     if key in by_key:
         return by_key[key]
-    raise ValueError(f"unknown province: {raw!r}")
+    raise UnknownProvince(f"unknown province: {raw!r}")
 
 
 def to_shipment_payload(note: DeliveryNote, provinces: list[str]) -> dict:

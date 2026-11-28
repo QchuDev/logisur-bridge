@@ -43,22 +43,22 @@ La API de prueba guarda sus datos en memoria y los pierde al apagarse; la base d
 ```
 curl -X POST localhost:8000/shipments -H "Content-Type: application/json" \
      -d @data/inbox/remitos_2026-09-30.json
-curl localhost:8000/batches/<batch_id>
+curl localhost:8000/shipments
 ```
-`POST /shipments` acepta una lista de remitos, tanto con las claves del export (en español) como con los nombres en inglés del modelo. `GET /batches/{batch_id}` devuelve el log del lote.
+`POST /shipments` acepta una lista de remitos, tanto con las claves del export (en español) como con los nombres en inglés del modelo, y responde con los conteos y lo que pasó con cada remito (`results`). `GET /shipments` lista los envíos que Expreso conoce con su último estado.
 
 ## Cómo funciona
 
 Por cada remito, en orden:
 
-1. Si no es de Expreso Andino, se ignora (`IGNORED`). El campo `transportista` llega con variantes (`EXPRESO ANDINO `, `Exp. Andino`…); se compara por palabras, aceptando abreviaturas con punto.
-2. Si no cumple las reglas, queda como inválido con su motivo (`INVALID`).
-3. Si está repetido en el export, se envía una sola vez (`DUPLICATE`).
+1. Si no es de Expreso Andino, se ignora (`ignored`). El campo `transportista` llega con variantes (`EXPRESO ANDINO `, `Exp. Andino`…); se compara por palabras, aceptando abreviaturas con punto.
+2. Si no cumple las reglas, queda como inválido con su motivo (`invalid`). Un remito roto no frena a los demás.
+3. Si está repetido en el export, se envía una sola vez (`duplicate`).
 4. Se transforma al formato de la API: la provincia se corrige contra la lista que da Expreso y el servicio pasa a `standard` o `express`.
-5. Se crea el envío. `201` es `SENT`; `409` (ya existía) es `ALREADY_EXISTED` y se toma su `tracking_id`; `422` es `REJECTED`; un error de servidor, tras 3 intentos, es `FAILED`.
-6. Se consulta el estado del envío (`STATUS_CHECKED`).
+5. Se crea el envío. `201` es `sent`; `409` (ya existía) es `already_existed` y se toma su `tracking_id`; `422` es `rejected`; un error de servidor, tras 3 intentos, es `failed`.
+6. Se consulta el estado del envío y se guarda.
 
-Al final se cierra el lote (`BATCH_FINISHED`). **Lo único que se guarda son los eventos**, con el `tracking_id` y el estado de cada envío, para que la Parte 2 los use. Volver a enviar el mismo export no duplica nada: Expreso responde `409`.
+**Se guarda lo que pasa con Expreso:** una fila de log por cada llamada (con lo que se envió y lo que respondió, tal cual) y, por cada envío, una fila con sus datos y su último estado. Los remitos que no llegan a Expreso (otro transportista, inválidos, repetidos) solo se informan en la respuesta. Volver a enviar el mismo export no duplica nada: Expreso responde `409`.
 
 La documentación de cada módulo está en [docs/modulos/](docs/modulos/README.md).
 
@@ -86,9 +86,9 @@ Las decisiones de diseño, con sus alternativas, están en [docs/adr/](docs/adr/
 
 ## Parte 2
 
-La interfaz está en otro repositorio: [logisur-monitor](https://github.com/QchuDev/logisur-monitor). Es una app web (Streamlit) para el equipo de operaciones que lee los eventos de este backend: muestra el estado de cada envío, los remitos con problemas y su motivo, y permite cargar un export o un remito suelto. Para eso este backend expone, además de `POST /shipments`:
+La interfaz está en otro repositorio: [logisur-monitor](https://github.com/QchuDev/logisur-monitor). Es una app web (Streamlit) para el equipo de operaciones que lee los envíos de este backend: muestra el estado de cada envío, los remitos con problemas y su motivo, y permite cargar un export o un remito suelto. Para eso este backend expone, además de `POST /shipments`:
 
-- `GET /shipments`: el estado actual de cada envío (filtrable por estado).
+- `GET /shipments`: los envíos que Expreso conoce y su último estado (filtrable por estado).
 - `POST /shipments/refresh`: vuelve a consultar a Expreso el estado de todos los envíos conocidos.
-- `GET /events`: eventos con filtros y paginación.
-- `GET /batches` y `GET /batches/{batch_id}`: los lotes y el log de cada uno.
+
+> En el refactor en curso (`refactor-plans/`) el monitor se reemplaza, y se agregan `GET /log` y `GET /operations` para leer el log de las llamadas a Expreso. El monitor actual (Streamlit) usaba `GET /events` y `GET /batches`, que ya no existen: no funciona con esta versión.

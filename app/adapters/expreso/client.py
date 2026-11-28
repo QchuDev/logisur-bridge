@@ -3,7 +3,9 @@ from collections.abc import Callable
 
 import httpx
 
+from app.adapters.expreso.mapper import to_shipment_payload
 from app.config.rules import RETRYABLE_STATUS
+from app.domain.delivery_note import DeliveryNote
 from app.domain.shipment_status import ExpresoShipmentStatus
 from app.services.ports import CallResult
 
@@ -56,6 +58,10 @@ class ExpresoClient:
     def get_provinces(self) -> CallResult:
         """GET /v1/provinces."""
         return self._call("GET", "/v1/provinces", _PROVINCES)
+
+    def build_payload(self, note: DeliveryNote, provinces: list[str]) -> dict:
+        """The body of POST /v1/shipments for a note. Raises `UnknownProvince`."""
+        return to_shipment_payload(note, provinces)
 
     def create_shipment(self, payload: dict) -> CallResult:
         """POST /v1/shipments."""

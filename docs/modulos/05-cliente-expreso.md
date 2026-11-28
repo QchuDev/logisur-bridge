@@ -20,7 +20,7 @@ Los servicios dependen de esta interfaz (un `Protocol`) y no del cliente HTTP. A
 **Ningún método lanza excepciones por errores HTTP:** el resultado siempre trae lo que pasó. El servicio decide por el código HTTP, sin modelos por cada respuesta.
 
 ## `CallResult`: lo que devuelve cada llamada
-Está en `app/services/ports.py`, junto a la interfaz. Guarda cómo fue la llamada, que es lo que después se registra en los eventos.
+Está en `app/services/ports.py`, junto a la interfaz. Guarda cómo fue la llamada, que es lo que después se registra en el log (`api_log`).
 
 | Campo | Contenido |
 | --- | --- |

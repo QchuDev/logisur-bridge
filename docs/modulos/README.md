@@ -1,15 +1,15 @@
 # Módulos del backend
 
-El backend recibe remitos de LogiSur, crea en Expreso Andino los envíos de los que viajan por ese transportista y registra como eventos todo lo que pasa, incluidas las respuestas de Expreso.
+El backend recibe remitos de LogiSur, crea en Expreso Andino los envíos de los que viajan por ese transportista, y guarda cada llamada a Expreso (con su respuesta tal cual) y el estado de cada envío.
 
 ## Un módulo por responsabilidad
 
 | Documento | Responsabilidad | Código |
 | --- | --- | --- |
 | [01-api.md](01-api.md) | Recibir las peticiones HTTP y armar las dependencias | `app/main.py`, `app/api/`, `app/dependencies.py`, `app/config/` |
-| [02-dominio.md](02-dominio.md) | Modelos de datos: remitos, eventos, resultados y respuestas de Expreso | `app/domain/` |
+| [02-dominio.md](02-dominio.md) | Modelos de datos: remito, resultados de un remito y estados de un envío | `app/domain/` |
 | [03-servicios.md](03-servicios.md) | La lógica: filtrar, validar, crear el envío y registrar | `app/services/` |
-| [04-persistencia.md](04-persistencia.md) | Guardar y leer los eventos en SQLite | `app/adapters/sqlite_store.py` |
+| [04-persistencia.md](04-persistencia.md) | Guardar el log de las llamadas a Expreso y los envíos en SQLite | `app/adapters/sqlite_store.py` |
 | [05-cliente-expreso.md](05-cliente-expreso.md) | Hablar con la API de Expreso Andino | `app/adapters/expreso/`, `app/services/ports.py` |
 | [06-reglas-de-negocio.md](06-reglas-de-negocio.md) | Reconocer el transportista y transformar al formato de la API | `app/domain/carrier.py`, `app/adapters/expreso/mapper.py` |
 
@@ -21,31 +21,32 @@ remitos (export JSON o lista)
    ▼  POST /shipments
 ┌──────────────────────────────────┐
 │ ShipmentService.submit           │  Por cada remito, en orden:
-│  1. ¿es Expreso Andino?          │   no            -> IGNORED
-│  2. ¿cumple las reglas?          │   no            -> INVALID (con el motivo)
-│  3. ¿repetido en este envío?     │   sí            -> DUPLICATE
-│  4. transforma al formato API    │   provincia mal -> REJECTED
-│  5. POST /v1/shipments           │   201 creado    -> SENT
-│                                  │   409 ya existía-> ALREADY_EXISTED
-│                                  │   422 rechazado -> REJECTED
-│                                  │   5xx / sin red -> FAILED
-│  6. GET /v1/shipments/{id}       │   (SENT y ALREADY_EXISTED)
-│                                  │   200           -> STATUS_CHECKED
-│                                  │   falla         -> STATUS_CHECK_FAILED
+│  1. ¿es Expreso Andino?          │   no            -> ignored
+│  2. ¿cumple las reglas?          │   no            -> invalid (con el motivo)
+│  3. ¿repetido en este envío?     │   sí            -> duplicate
+│  4. transforma al formato API    │   provincia mal -> rejected
+│  5. POST /v1/shipments           │   201 creado    -> sent
+│                                  │   409 ya existía-> already_existed
+│                                  │   422 rechazado -> rejected
+│                                  │   5xx / sin red -> failed
+│  6. GET /v1/shipments/{id}       │   (sent y already_existed)
+│                                  │   200           -> actualiza el estado
+│                                  │   falla         -> solo al log
 └──────────────────────────────────┘
    │
-   ▼  evento BATCH_FINISHED (cierra el lote)
+   ▼  cada llamada a Expreso -> api_log, y los envíos -> shipments (una transacción por remito)
    │
-   ▼  GET /batches/{batch_id}   (el log del lote)
+   ▼  respuesta: los conteos y un resultado por remito (results)
 ```
 
 ## Conceptos
 
-- **Lote (batch):** lo que agrupa los eventos de un envío de remitos. No es una tabla: es el `batch_id` que se genera al empezar y que comparten todos sus eventos.
-- **Evento:** un hecho registrado, que solo se agrega y nunca se modifica. Es lo único que se guarda. Los conteos de un lote se calculan contando sus eventos.
-- **Estado de un envío:** lo informa Expreso (`CREATED`, `IN_TRANSIT`, `DELIVERED` o `EXCEPTION`) y queda en el evento `STATUS_CHECKED`, junto con su `tracking_id`.
+- **Lote (batch):** lo que agrupa las llamadas de una operación (un envío de remitos o una actualización de estados). No es una tabla: es el `batch_id` que se genera al empezar y que comparten todas sus filas del log.
+- **Log (`api_log`):** una fila por llamada a Expreso, que solo se agrega y nunca se modifica. Lo que no llega a Expreso (otro transportista, inválidos, repetidos) no se guarda: se informa en la respuesta.
+- **Envío (`shipments`):** una fila por envío que Expreso conoce, con los datos enviados y su último estado.
+- **Estado de un envío:** lo informa Expreso (`CREATED`, `IN_TRANSIT`, `DELIVERED` o `EXCEPTION`) y queda en `shipments`; cada consulta queda además en el log.
 - **Idempotencia:** la da Expreso. Un remito que ya existe vuelve como `409` con su `tracking_id`, así que reenviar el mismo export no duplica nada.
-- **Decisiones de diseño:** en `docs/adr/` (ver [ADR-005](../adr/ADR-005-envio-directo-con-eventos.md)) y los supuestos en `docs/supuestos/`.
+- **Decisiones de diseño:** en `docs/adr/` (las ADR-004 y ADR-005 están reemplazadas; ver el plan de refactor) y los supuestos en `docs/supuestos/`.
 
 ## Pruebas
 
@@ -57,6 +58,6 @@ Están en `tests/`, un archivo por módulo. Se corren con `uv run pytest`. Ningu
 uv run python scripts/run_all.py [--export RUTA] [--fresh]
 ```
 
-`scripts/run_all.py` levanta la API de prueba de Expreso (puerto 9000) y el backend (puerto 8000), envía el export, imprime el log del lote y el estado de los envíos, y apaga los dos servidores. Con `--fresh` borra antes `data/logisur.db`. La salida de los servidores queda en `data/logs/`. Necesita el archivo `.env` con `EXPRESO_API_KEY` (modelo: `.env.example`).
+`scripts/run_all.py` levanta la API de prueba de Expreso (puerto 9000) y el backend (puerto 8000), envía el export, imprime lo que pasó con cada remito y el estado de los envíos, y apaga los dos servidores. Con `--fresh` borra antes `data/logisur.db`. La salida de los servidores queda en `data/logs/`. Necesita el archivo `.env` con `EXPRESO_API_KEY` (modelo: `.env.example`).
 
-La API de prueba de Expreso olvida todo al apagarse. Si la base de este proyecto conserva eventos de una corrida anterior, apuntan a envíos que la instancia nueva ya no conoce. Para una demostración limpia, usar `--fresh`.
+La API de prueba de Expreso olvida todo al apagarse. Si la base de este proyecto conserva envíos de una corrida anterior, apuntan a tracking_id que la instancia nueva ya no conoce (al reenviar el export, el `201` los reemplaza). Para una demostración limpia, usar `--fresh`. Una base con la estructura de los eventos (anterior) no se abre: hay que borrarla, y `--fresh` lo hace.

@@ -6,6 +6,12 @@ with a fake and the carrier could be replaced.
 from dataclasses import dataclass
 from typing import Protocol
 
+from app.domain.delivery_note import DeliveryNote
+
+
+class UnknownProvince(ValueError):
+    """The province of a note matches none of the carrier's."""
+
 
 @dataclass(frozen=True)
 class CallResult:
@@ -30,6 +36,14 @@ class ShipmentGateway(Protocol):
     """The carrier."""
 
     def get_provinces(self) -> CallResult: ...
+
+    def build_payload(self, note: DeliveryNote, provinces: list[str]) -> dict:
+        """The body of `create_shipment` for a note, in the carrier's format.
+
+        `provinces` are the ones `get_provinces` returned. Raises `UnknownProvince` if the
+        province of the note matches none.
+        """
+        ...
 
     def create_shipment(self, payload: dict) -> CallResult: ...
 

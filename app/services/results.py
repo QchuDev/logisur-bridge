@@ -1,9 +1,9 @@
 """What the use cases of `ShipmentService` return."""
-from typing import Literal
+from collections import Counter
 
 from pydantic import BaseModel, Field
 
-from app.domain.event import EventType, FieldError
+from app.domain.outcomes import FieldError, NoteOutcome
 
 
 class RefreshResult(BaseModel):
@@ -17,9 +17,7 @@ class NoteResult(BaseModel):
 
     position: int  # in the submitted list, from 0; a note may have no number
     note_number: str | None
-    outcome: Literal[
-        "ignored", "invalid", "duplicate", "sent", "already_existed", "rejected", "failed"
-    ]
+    outcome: NoteOutcome
     tracking_id: str | None = None
     http_status: int | None = None  # of the call to Expreso; empty if there was no call or answer
     errors: list[FieldError] = Field(default_factory=list)  # what to fix in the note
@@ -27,7 +25,7 @@ class NoteResult(BaseModel):
 
 
 class SubmitResult(BaseModel):
-    """What happened to the notes of one submission. Computed from its events."""
+    """What happened to the notes of one submission."""
 
     batch_id: str
     received: int = 0
@@ -41,18 +39,17 @@ class SubmitResult(BaseModel):
     results: list[NoteResult] = Field(default_factory=list)  # one per note, in order
 
     @classmethod
-    def from_counts(
-        cls, batch_id: str, counts: dict[str, int], results: list[NoteResult]
-    ) -> "SubmitResult":
+    def from_results(cls, batch_id: str, results: list[NoteResult]) -> "SubmitResult":
+        count = Counter(result.outcome for result in results)
         return cls(
             batch_id=batch_id,
             received=len(results),
-            ignored=counts.get(EventType.IGNORED, 0),
-            invalid=counts.get(EventType.INVALID, 0),
-            duplicates=counts.get(EventType.DUPLICATE, 0),
-            sent=counts.get(EventType.SENT, 0),
-            already_existed=counts.get(EventType.ALREADY_EXISTED, 0),
-            rejected=counts.get(EventType.REJECTED, 0),
-            failed=counts.get(EventType.FAILED, 0),
+            ignored=count[NoteOutcome.IGNORED],
+            invalid=count[NoteOutcome.INVALID],
+            duplicates=count[NoteOutcome.DUPLICATE],
+            sent=count[NoteOutcome.SENT],
+            already_existed=count[NoteOutcome.ALREADY_EXISTED],
+            rejected=count[NoteOutcome.REJECTED],
+            failed=count[NoteOutcome.FAILED],
             results=results,
         )

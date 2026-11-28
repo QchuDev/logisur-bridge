@@ -1,7 +1,7 @@
 """Runs the whole bridge with one command.
 
 Starts the Expreso Andino test API and the backend, submits the export so its
-shipments are created in Expreso, prints the log of the batch and the status of
+shipments are created in Expreso, prints what happened to each note and the status of
 the shipments, and stops both servers.
 
     uv run python scripts/run_all.py [--export PATH] [--fresh]
@@ -28,12 +28,10 @@ DEFAULT_EXPORT = ROOT / "data" / "inbox" / "remitos_2026-09-30.json"
 DB_PATH = ROOT / "data" / "logisur.db"
 LOG_DIR = ROOT / "data" / "logs"
 
-EVENT_ORDER = [
-    "IGNORED", "INVALID", "DUPLICATE",
-    "SENT", "ALREADY_EXISTED", "REJECTED", "FAILED",
-    "STATUS_CHECKED", "STATUS_CHECK_FAILED",
+OUTCOME_ORDER = [
+    "ignored", "invalid", "duplicate", "sent", "already_existed", "rejected", "failed",
 ]
-DETAILED = {"INVALID", "DUPLICATE", "ALREADY_EXISTED", "REJECTED", "FAILED", "STATUS_CHECK_FAILED"}
+DETAILED = {"invalid", "duplicate", "already_existed", "rejected", "failed"}
 
 
 def port_in_use(port: int) -> bool:
@@ -71,49 +69,44 @@ def stop(process: subprocess.Popen) -> None:
             process.kill()
 
 
-def describe(event: dict) -> str:
-    detail = event["detail"]
-    if event["type"] == "INVALID":
-        return "; ".join(f"{e['field']}: {e['message']}" for e in detail["errors"])
-    if event["type"] == "DUPLICATE":
-        return f"repeated, first at position {detail['first_position']}"
-    if event["type"] == "ALREADY_EXISTED":
-        return f"tracking_id {event['tracking_id']}"
-    return detail.get("error") or ""
+def describe(note: dict) -> str:
+    if note["errors"]:
+        return "; ".join(f"{e['field']}: {e['message']}" for e in note["errors"])
+    if note["outcome"] == "duplicate":
+        return "repeated in the export"
+    if note["outcome"] == "already_existed":
+        return f"tracking_id {note['tracking_id']}"
+    return note["reason"] or ""
 
 
-def print_log(report: dict) -> None:
-    print(f"\n== Log of batch {report['batch_id']} ==")
-    print(f"finished: {'yes' if report['finished'] else 'NO, still open'}")
-    by_type = defaultdict(list)
-    for event in report["events"]:
-        by_type[event["type"]].append(event)
-    for type_ in EVENT_ORDER:
-        events = by_type.get(type_)
-        if not events:
+def print_results(results: list[dict]) -> None:
+    print("\n== What happened to each note ==")
+    by_outcome = defaultdict(list)
+    for note in results:
+        by_outcome[note["outcome"]].append(note)
+    for outcome in OUTCOME_ORDER:
+        notes = by_outcome.get(outcome)
+        if not notes:
             continue
-        print(f"  {type_:<20}{len(events)}")
-        if type_ in DETAILED:
-            for event in events:
-                print(f"      {event['note_number'] or event['tracking_id']}  {describe(event)}")
-        if type_ == "IGNORED":
-            carriers = Counter(e["detail"]["carrier"].strip() for e in events)
-            for carrier, count in carriers.most_common():
-                print(f"      {carrier}: {count}")
+        print(f"  {outcome:<20}{len(notes)}")
+        if outcome in DETAILED:
+            for note in notes:
+                print(f"      {note['note_number'] or '(no number)'}  {describe(note)}")
 
 
-def print_states(report: dict) -> None:
-    checked = [e for e in report["events"] if e["type"] == "STATUS_CHECKED"]
+def print_states(shipments: list[dict]) -> None:
     print("\n== Shipment status according to Expreso ==")
-    if not checked:
-        print("  (no shipment was checked)")
+    if not shipments:
+        print("  (no shipments)")
         return
-    for status, count in Counter(e["shipment_status"] for e in checked).most_common():
-        print(f"  {status:<14}{count}")
-    for event in checked:
-        if event["shipment_status"] == "EXCEPTION":
-            eta = event["detail"]["response"]["estimated_delivery"]
-            print(f"      {event['note_number']}  {event['tracking_id']}  (estimated {eta})")
+    for status, count in Counter(s["status"] for s in shipments).most_common():
+        print(f"  {status or 'not checked':<14}{count}")
+    for shipment in shipments:
+        if shipment["status"] == "EXCEPTION":
+            print(
+                f"      {shipment['note_number']}  {shipment['tracking_id']}  "
+                f"(estimated {shipment['estimated_delivery']})"
+            )
 
 
 def print_counts(title: str, body: dict) -> None:
@@ -130,10 +123,8 @@ def run(backend: str, export: Path) -> int:
             return 1
         result = submit.json()
         print_counts(f"Submit ({export.name})", result)
-
-        report = http.get(f"/batches/{result['batch_id']}").json()
-        print_log(report)
-        print_states(report)
+        print_results(result["results"])
+        print_states(http.get("/shipments").json())
 
         if result["failed"]:
             print(f"\n{result['failed']} note(s) failed: submit the export again to retry them.")

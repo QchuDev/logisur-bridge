@@ -1,3 +1,4 @@
+from app.adapters.expreso.mapper import to_shipment_payload
 from app.domain.shipment_status import ExpresoShipmentStatus
 from tests.helpers import PROVINCES, call_result
 
@@ -41,6 +42,9 @@ class FakeGateway:
     def get_provinces(self):
         self.provinces_calls += 1
         return self.provinces_result
+
+    def build_payload(self, note, provinces):
+        return to_shipment_payload(note, provinces)
 
     def create_shipment(self, payload: dict):
         self.payloads.append(payload)

@@ -1,4 +1,6 @@
 
+from app.domain.shipment_status import ExpresoShipmentStatus
+from tests.fakes import status_result
 from tests.helpers import call_result, failure, raw_note
 
 # --- POST /shipments -------------------------------------------------------------
@@ -119,58 +121,56 @@ def test_submit_accepts_a_single_note_with_english_field_names(client):
     assert response.json()["sent"] == 1
 
 
-# --- GET /batches/{batch_id} -----------------------------------------------------
+
+# --- GET /shipments and POST /shipments/refresh ----------------------------------------
 
 
-def test_the_batch_log_of_a_submission(client, sample_export):
-    batch_id = client.post("/shipments", json=sample_export).json()["batch_id"]
+def test_get_shipments_lists_what_expreso_knows_with_its_last_status(client):
+    client.post("/shipments", json=[raw_note(nro_remito="R-10000001")])
 
-    response = client.get(f"/batches/{batch_id}")
+    [shipment] = client.get("/shipments").json()
 
-    assert response.status_code == 200
-    body = response.json()
-    assert body["batch_id"] == batch_id
-    assert body["finished"] is True
-    assert body["counts"] == {
-        "IGNORED": 27, "INVALID": 3, "DUPLICATE": 1, "SENT": 20, "STATUS_CHECKED": 20,
-    }
-    assert len(body["events"]) == 51 + 20 + 1
-    assert body["events"][-1]["type"] == "BATCH_FINISHED"
+    assert shipment["note_number"] == "R-10000001"
+    assert shipment["tracking_id"] == "AND-R-10000001"
+    assert shipment["status"] == "IN_TRANSIT"
+    assert shipment["estimated_delivery"] == "2026-10-02"
+    assert shipment["checked_at"]
 
 
-def test_the_batch_log_shows_the_shipments_with_their_tracking_id_and_status(client):
-    batch_id = client.post("/shipments", json=[raw_note(nro_remito="R-10000001")]).json()["batch_id"]
+def test_a_shipment_whose_status_could_not_be_read_is_listed_without_one(client, gateway):
+    gateway.status_overrides["AND-R-10000001"] = failure(503, "service_unavailable", attempts=3)
 
-    events = client.get(f"/batches/{batch_id}").json()["events"]
+    client.post("/shipments", json=[raw_note(nro_remito="R-10000001")])
 
-    checked = next(e for e in events if e["type"] == "STATUS_CHECKED")
-    assert checked["note_number"] == "R-10000001"
-    assert checked["tracking_id"] == "AND-R-10000001"
-    assert checked["shipment_status"] == "IN_TRANSIT"
-    assert checked["occurred_at"].endswith("Z") or "+00:00" in checked["occurred_at"]
-
-
-def test_the_batch_log_keeps_the_reason_of_an_invalid_note(client, sample_export):
-    batch_id = client.post("/shipments", json=sample_export).json()["batch_id"]
-
-    events = client.get(f"/batches/{batch_id}").json()["events"]
-
-    invalid = {
-        e["note_number"]: e["detail"]["errors"][0]["field"]
-        for e in events
-        if e["type"] == "INVALID"
-    }
-    assert invalid == {
-        "R-10000477": "recipient.zip_code",
-        "R-10000516": "recipient.street",
-        "R-10000541": "packages",
-    }
+    [shipment] = client.get("/shipments").json()
+    assert (shipment["tracking_id"], shipment["status"], shipment["checked_at"]) == (
+        "AND-R-10000001", None, None
+    )
 
 
-def test_the_batch_log_of_an_unknown_batch_is_404(client):
-    assert client.get("/batches/nope").status_code == 404
+def test_get_shipments_can_be_filtered_by_status_and_refresh_updates_it(client, gateway):
+    client.post("/shipments", json=[raw_note(nro_remito="R-10000001"), raw_note(nro_remito="R-10000002")])
+    gateway.status_overrides["AND-R-10000002"] = status_result(
+        "AND-R-10000002", ExpresoShipmentStatus.EXCEPTION
+    )
+
+    refreshed = client.post("/shipments/refresh").json()
+
+    assert refreshed.pop("batch_id")
+    assert refreshed == {"checked": 2, "failed": 0}
+    in_transit = client.get("/shipments", params={"status": "IN_TRANSIT"}).json()
+    exceptions = client.get("/shipments", params={"status": "EXCEPTION"}).json()
+    assert [s["note_number"] for s in in_transit] == ["R-10000001"]
+    assert [s["note_number"] for s in exceptions] == ["R-10000002"]
+    assert client.get("/shipments", params={"status": "NOPE"}).status_code == 422
 
 
-def test_the_old_endpoints_are_gone(client):
-    assert client.post("/delivery-notes", json=[]).status_code == 404
+def test_reads_on_an_empty_database_return_nothing(client):
+    assert client.get("/shipments").json() == []
+    assert client.post("/shipments/refresh").json()["checked"] == 0
+
+
+def test_the_endpoints_of_the_old_designs_are_gone(client):
+    for path in ("/batches", "/batches/x", "/events", "/delivery-notes"):
+        assert client.get(path).status_code == 404
     assert client.post("/delivery-notes/dispatch").status_code == 404

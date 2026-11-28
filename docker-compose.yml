@@ -31,7 +31,7 @@ services:
       expreso:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/batches?limit=1', timeout=2)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/shipments', timeout=2)"]
       interval: 2s
       timeout: 3s
       retries: 20

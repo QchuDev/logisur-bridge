@@ -31,10 +31,3 @@ SERVICE_MAP = {
     "NORMAL": "standard",
     "URGENTE": "express",
 }
-
-# --- pagination of the read endpoints ----------------------------------------------------
-
-BATCHES_DEFAULT_LIMIT = 50
-BATCHES_MAX_LIMIT = 200
-EVENTS_DEFAULT_LIMIT = 100
-EVENTS_MAX_LIMIT = 500
