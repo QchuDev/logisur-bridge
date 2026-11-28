@@ -11,14 +11,14 @@ def created_result(ref: str, attempts: int = 1):
     )
 
 
-def status_result(tracking_id: str, status=ExpresoShipmentStatus.IN_TRANSIT):
+def status_result(tracking_id: str, status=ExpresoShipmentStatus.IN_TRANSIT, eta: str = ETA):
     return call_result(
         200,
         {
             "tracking_id": tracking_id,
             "external_ref": tracking_id.removeprefix("AND-"),
             "status": status.value,
-            "estimated_delivery": ETA,
+            "estimated_delivery": eta,
         },
     )
 

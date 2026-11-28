@@ -10,13 +10,15 @@ Notes that never reach Expreso (another carrier, invalid, repeated) are not stor
 """
 import json
 import sqlite3
+import unicodedata
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Literal
 
+from app.config.rules import OPEN_STATUSES
 from app.services.ports import CallResult
 
 SCHEMA_VERSION = 1
@@ -116,6 +118,7 @@ class Store:
         """One transaction: commits if the block ends well, rolls back if it raises."""
         conn = sqlite3.connect(self._db_path, timeout=5)
         conn.row_factory = sqlite3.Row
+        conn.create_function("fold", 1, _fold, deterministic=True)
         try:
             with conn:
                 yield conn
@@ -189,15 +192,74 @@ class Store:
             )
 
     # --- reading -------------------------------------------------------------
+    # Every list has its `count_` twin with the same filters, to know how many there are in all.
 
-    def list_shipments(self, status: str | None = None) -> list[dict]:
-        """The shipments, newest first, optionally only the ones in a status."""
-        where, params = ("WHERE status = ?", (status,)) if status else ("", ())
+    def list_shipments(
+        self,
+        *,
+        statuses: list[str] | None = None,
+        provinces: list[str] | None = None,
+        services: list[str] | None = None,
+        q: str | None = None,
+        late: bool | None = None,
+        attention: bool | None = None,
+        today: date | None = None,
+        sort: str = "-created",
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[dict]:
+        """The shipments that match every filter given, in the order `sort` says.
+
+        `sort` is a key of `SHIPMENT_SORT`, with a leading `-` for descending. `today` is the
+        day `late` is judged against; without it nothing is late. Each row has `late`.
+        """
+        late_sql, late_params = _late(today)
+        where, params = _shipment_where(
+            statuses, provinces, services, q, late, attention, today
+        )
+        sql = (
+            f"SELECT {SHIPMENT_COLUMNS}, created_at, {late_sql} AS late "
+            f"FROM shipments {where} ORDER BY {_order(sort)}"
+        )
+        params = [*late_params, *params]
+        if limit is not None:
+            sql, params = sql + " LIMIT ? OFFSET ?", [*params, limit, offset]
         with self._connection() as conn:
-            rows = conn.execute(
-                f"SELECT {SHIPMENT_COLUMNS} FROM shipments {where} ORDER BY rowid DESC", params
-            ).fetchall()
-        return [dict(row) for row in rows]
+            return [dict(row) for row in conn.execute(sql, params).fetchall()]
+
+    def count_shipments(
+        self,
+        *,
+        statuses: list[str] | None = None,
+        provinces: list[str] | None = None,
+        services: list[str] | None = None,
+        q: str | None = None,
+        late: bool | None = None,
+        attention: bool | None = None,
+        today: date | None = None,
+    ) -> int:
+        where, params = _shipment_where(statuses, provinces, services, q, late, attention, today)
+        with self._connection() as conn:
+            return conn.execute(f"SELECT COUNT(*) FROM shipments {where}", params).fetchone()[0]
+
+    def shipment_summary(self, today: date) -> dict:
+        """How many shipments there are by status, how many are late or need attention, and the
+        values the province and service filters can take."""
+        with self._connection() as conn:
+            by_status = {
+                row["status"]: row["n"]
+                for row in conn.execute("SELECT status, COUNT(*) n FROM shipments GROUP BY status")
+            }
+            provinces = [r[0] for r in conn.execute("SELECT DISTINCT province FROM shipments ORDER BY 1")]
+            services = [r[0] for r in conn.execute("SELECT DISTINCT service FROM shipments ORDER BY 1")]
+        return {
+            "total": sum(by_status.values()),
+            "by_status": by_status,
+            "late": self.count_shipments(late=True, today=today),
+            "attention": self.count_shipments(attention=True, today=today),
+            "provinces": provinces,
+            "services": services,
+        }
 
     def shipments_to_refresh(self) -> list[tuple[str, str]]:
         """(tracking_id, note_number) of every shipment, oldest first."""
@@ -207,18 +269,166 @@ class Store:
             ).fetchall()
         return [(row["tracking_id"], row["note_number"]) for row in rows]
 
-    def log(self, *, batch_id: str | None = None, note_number: str | None = None) -> list[dict]:
-        """The calls to Expreso, oldest first; `request` and `response` are already decoded."""
-        filters = {"batch_id": batch_id, "note_number": note_number}
-        clauses = [f"{column} = ?" for column, value in filters.items() if value is not None]
-        params = [value for value in filters.values() if value is not None]
-        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    def log(
+        self,
+        *,
+        batch_id: str | None = None,
+        note_number: str | None = None,
+        tracking_id: str | None = None,
+        http_status: int | None = None,
+        action: str | None = None,
+        newest_first: bool = False,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[dict]:
+        """The calls to Expreso that match every filter given; `request` and `response` are
+        already decoded."""
+        where, params = _log_where(batch_id, note_number, tracking_id, http_status, action)
+        sql = f"SELECT * FROM api_log {where} ORDER BY id {'DESC' if newest_first else 'ASC'}"
+        if limit is not None:
+            sql, params = sql + " LIMIT ? OFFSET ?", [*params, limit, offset]
         with self._connection() as conn:
-            rows = conn.execute(f"SELECT * FROM api_log {where} ORDER BY id", params).fetchall()
-        entries = []
-        for row in rows:
-            entry = dict(row)
-            for column in ("request", "response"):
-                entry[column] = json.loads(entry[column]) if entry[column] else None
-            entries.append(entry)
-        return entries
+            return [_decode(row) for row in conn.execute(sql, params).fetchall()]
+
+    def count_log(
+        self,
+        *,
+        batch_id: str | None = None,
+        note_number: str | None = None,
+        tracking_id: str | None = None,
+        http_status: int | None = None,
+        action: str | None = None,
+    ) -> int:
+        where, params = _log_where(batch_id, note_number, tracking_id, http_status, action)
+        with self._connection() as conn:
+            return conn.execute(f"SELECT COUNT(*) FROM api_log {where}", params).fetchone()[0]
+
+    def list_operations(self, *, limit: int, offset: int = 0) -> list[dict]:
+        """The latest operations (a batch of calls: a submission or a refresh), newest first.
+
+        Each has when it started and ended, how many calls and notes it had, and its calls
+        counted by HTTP status (`no_response` when there was none).
+        """
+        with self._connection() as conn:
+            operations = [
+                dict(row)
+                for row in conn.execute(
+                    "SELECT batch_id, operation, MIN(created_at) AS started_at, "
+                    "MAX(created_at) AS ended_at, COUNT(*) AS calls, "
+                    "COUNT(DISTINCT note_number) AS notes FROM api_log "
+                    "GROUP BY batch_id, operation ORDER BY MAX(id) DESC LIMIT ? OFFSET ?",
+                    (limit, offset),
+                )
+            ]
+            ids = [op["batch_id"] for op in operations]
+            counts = conn.execute(
+                "SELECT batch_id, http_status, COUNT(*) AS n FROM api_log "
+                f"WHERE batch_id IN ({','.join('?' * len(ids))}) GROUP BY batch_id, http_status",
+                ids,
+            ).fetchall()
+        by_status: dict[str, dict[str, int]] = {batch_id: {} for batch_id in ids}
+        for row in counts:
+            key = "no_response" if row["http_status"] is None else str(row["http_status"])
+            by_status[row["batch_id"]][key] = row["n"]
+        return [{**op, "by_http_status": by_status[op["batch_id"]]} for op in operations]
+
+    def count_operations(self) -> int:
+        with self._connection() as conn:
+            return conn.execute("SELECT COUNT(DISTINCT batch_id) FROM api_log").fetchone()[0]
+
+    def list_unsent(self, *, limit: int, offset: int = 0) -> list[dict]:
+        """The last `create` of every note that has no shipment (Expreso refused it, or could
+        not be reached), newest first. Notes that were created later are not here."""
+        with self._connection() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM api_log WHERE {UNSENT} ORDER BY id DESC LIMIT ? OFFSET ?",
+                (limit, offset),
+            ).fetchall()
+        return [_decode(row) for row in rows]
+
+    def count_unsent(self) -> int:
+        with self._connection() as conn:
+            return conn.execute(f"SELECT COUNT(*) FROM api_log WHERE {UNSENT}").fetchone()[0]
+
+
+# --- the queries -------------------------------------------------------------------------
+
+# The columns a list of shipments can be sorted by (a key of the API -> a column).
+SHIPMENT_SORT = {
+    "created": "rowid",
+    "note_number": "note_number",
+    "recipient": "recipient_name",
+    "city": "city",
+    "province": "province",
+    "status": "status",
+    "estimated_delivery": "estimated_delivery",
+}
+# A note whose latest `create` is not a shipment: the note has no row in `shipments`.
+UNSENT = (
+    "action = 'create' AND note_number NOT IN (SELECT note_number FROM shipments) "
+    "AND id = (SELECT MAX(id) FROM api_log AS later "
+    "WHERE later.action = 'create' AND later.note_number = api_log.note_number)"
+)
+
+
+def _fold(text: str | None) -> str:
+    """Lowercase and without accents, so that 'cordoba' finds 'Córdoba'."""
+    decomposed = unicodedata.normalize("NFD", text or "")
+    return "".join(c for c in decomposed if unicodedata.category(c) != "Mn").lower()
+
+
+def _late(today: date | None) -> tuple[str, list]:
+    """SQL that is 1 for a shipment that should have arrived and has not, and its parameters."""
+    if today is None:
+        return "0", []
+    marks = ",".join("?" * len(OPEN_STATUSES))
+    return (
+        f"COALESCE(status IN ({marks}) AND estimated_delivery < ?, 0)",
+        [*OPEN_STATUSES, today.isoformat()],
+    )
+
+
+def _shipment_where(statuses, provinces, services, q, late, attention, today) -> tuple[str, list]:
+    clauses: list[str] = []
+    params: list = []
+    for column, values in (("status", statuses), ("province", provinces), ("service", services)):
+        if values:
+            clauses.append(f"{column} IN ({','.join('?' * len(values))})")
+            params += list(values)
+    if q and q.strip():
+        fields = ("note_number", "tracking_id", "recipient_name", "city", "zip_code")
+        clauses.append("(" + " OR ".join(f"instr(fold({f}), fold(?)) > 0" for f in fields) + ")")
+        params += [q.strip()] * len(fields)
+    late_sql, late_params = _late(today)
+    if late is not None:
+        clauses.append(late_sql if late else f"NOT {late_sql}")
+        params += late_params
+    if attention is not None:
+        needs = f"(COALESCE(status = 'EXCEPTION', 0) OR {late_sql})"
+        clauses.append(needs if attention else f"NOT {needs}")
+        params += late_params
+    return (f"WHERE {' AND '.join(clauses)}" if clauses else ""), params
+
+
+def _order(sort: str) -> str:
+    column = SHIPMENT_SORT.get(sort.lstrip("-"))
+    if column is None:
+        raise ValueError(f"cannot sort by {sort!r}: use one of {sorted(SHIPMENT_SORT)}")
+    return f"{column} {'DESC' if sort.startswith('-') else 'ASC'}, rowid DESC"
+
+
+def _log_where(batch_id, note_number, tracking_id, http_status, action) -> tuple[str, list]:
+    filters = {
+        "batch_id": batch_id, "note_number": note_number, "tracking_id": tracking_id,
+        "http_status": http_status, "action": action,
+    }
+    given = {column: value for column, value in filters.items() if value is not None}
+    clauses = [f"{column} = ?" for column in given]
+    return (f"WHERE {' AND '.join(clauses)}" if clauses else ""), list(given.values())
+
+
+def _decode(row: sqlite3.Row) -> dict:
+    entry = dict(row)
+    for column in ("request", "response"):
+        entry[column] = json.loads(entry[column]) if entry[column] else None
+    return entry

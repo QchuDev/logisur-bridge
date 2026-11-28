@@ -128,7 +128,7 @@ def test_submit_accepts_a_single_note_with_english_field_names(client):
 def test_get_shipments_lists_what_expreso_knows_with_its_last_status(client):
     client.post("/shipments", json=[raw_note(nro_remito="R-10000001")])
 
-    [shipment] = client.get("/shipments").json()
+    [shipment] = client.get("/shipments").json()["items"]
 
     assert shipment["note_number"] == "R-10000001"
     assert shipment["tracking_id"] == "AND-R-10000001"
@@ -142,7 +142,7 @@ def test_a_shipment_whose_status_could_not_be_read_is_listed_without_one(client,
 
     client.post("/shipments", json=[raw_note(nro_remito="R-10000001")])
 
-    [shipment] = client.get("/shipments").json()
+    [shipment] = client.get("/shipments").json()["items"]
     assert (shipment["tracking_id"], shipment["status"], shipment["checked_at"]) == (
         "AND-R-10000001", None, None
     )
@@ -158,15 +158,15 @@ def test_get_shipments_can_be_filtered_by_status_and_refresh_updates_it(client, 
 
     assert refreshed.pop("batch_id")
     assert refreshed == {"checked": 2, "failed": 0}
-    in_transit = client.get("/shipments", params={"status": "IN_TRANSIT"}).json()
-    exceptions = client.get("/shipments", params={"status": "EXCEPTION"}).json()
+    in_transit = client.get("/shipments", params={"status": "IN_TRANSIT"}).json()["items"]
+    exceptions = client.get("/shipments", params={"status": "EXCEPTION"}).json()["items"]
     assert [s["note_number"] for s in in_transit] == ["R-10000001"]
     assert [s["note_number"] for s in exceptions] == ["R-10000002"]
     assert client.get("/shipments", params={"status": "NOPE"}).status_code == 422
 
 
 def test_reads_on_an_empty_database_return_nothing(client):
-    assert client.get("/shipments").json() == []
+    assert client.get("/shipments").json()["items"] == []
     assert client.post("/shipments/refresh").json()["checked"] == 0
 
 

@@ -6,6 +6,18 @@ from pydantic import BaseModel, Field
 from app.domain.outcomes import FieldError, NoteOutcome
 
 
+def expreso_field_errors(body: dict | None) -> list[FieldError]:
+    """The fields Expreso says are wrong in a 422 (`details`), as errors of ours."""
+    details = (body or {}).get("details")
+    return [
+        FieldError(field=d["field"], code="rejected_by_expreso", message=d["message"])
+        for d in (details if isinstance(details, list) else [])
+        if isinstance(d, dict)
+        and isinstance(d.get("field"), str)
+        and isinstance(d.get("message"), str)
+    ]
+
+
 class RefreshResult(BaseModel):
     batch_id: str
     checked: int = 0  # shipments whose status Expreso answered

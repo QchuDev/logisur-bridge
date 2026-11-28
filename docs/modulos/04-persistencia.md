@@ -44,9 +44,14 @@ Archivo: `app/adapters/sqlite_store.py`. No tiene interfaz propia: los tests usa
 | Método | Qué hace |
 | --- | --- |
 | `record(batch_id, operation, calls)` | Escribe el log de una lista de `Call` y lo que dicen de los envíos, en **una sola transacción**: entran todos o ninguno. Todos comparten la misma hora. |
-| `list_shipments(status=None)` | Los envíos, del más nuevo al más viejo; opcionalmente solo los de un estado. |
+| `list_shipments(...)` y `count_shipments(...)` | Los envíos que cumplen los filtros (`statuses`, `provinces`, `services`, `q`, `late`, `attention`, `today`), en el orden de `sort` y paginados; y cuántos son en total. Cada fila trae `late`. La búsqueda `q` ignora mayúsculas y acentos con una función SQL (`fold`). |
+| `shipment_summary(today)` | Cuántos envíos hay por estado, cuántos atrasados o con atención, y las provincias y servicios que existen. |
 | `shipments_to_refresh()` | `(tracking_id, note_number)` de cada envío, del más viejo al más nuevo. |
-| `log(batch_id=None, note_number=None)` | Las filas del log, en orden, con `request` y `response` ya decodificados. |
+| `log(...)` y `count_log(...)` | Las llamadas que cumplen los filtros (`batch_id`, `note_number`, `tracking_id`, `http_status`, `action`), paginadas, con `request` y `response` ya decodificados; y cuántas son. |
+| `list_operations(limit, offset)` y `count_operations()` | Los lotes del log, del más nuevo al más viejo, con sus llamadas contadas por código HTTP. |
+| `list_unsent(limit, offset)` y `count_unsent()` | El último `create` de cada remito que no tiene envío. |
+
+Los nombres de columna de los filtros y del orden están escritos en el SQL (el orden sale de una lista fija, `SHIPMENT_SORT`); lo que llega de afuera siempre va como parámetro.
 
 Un `Call` es una llamada a registrar: su `action`, el `CallResult`, y el `note_number`, el `tracking_id` y el `request` que correspondan.
 

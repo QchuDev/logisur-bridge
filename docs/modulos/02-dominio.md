@@ -58,7 +58,12 @@ Los importes son `Decimal`.
 - `RefreshResult`: `batch_id`, `checked` y `failed`.
 
 ## `app/api/schemas.py`: lo que devuelven los endpoints de lectura
-- `ShipmentState`: un envío que Expreso conoce y su último estado (`note_number`, `tracking_id`, `status`, `estimated_delivery` y `checked_at`; los tres últimos vacíos hasta que Expreso responde un estado).
+- `Page[T]`: una página de una lista, `items` y `total`.
+- `ShipmentOut`: un envío con los datos enviados, su último estado y `late`.
+- `ShipmentSummary`: los números del tablero y los valores de los filtros.
+- `UnsentNote`: un remito que no llegó a ser un envío, con el motivo.
+- `LogEntryOut`: una llamada a Expreso.
+- `OperationOut`: un envío de remitos o una actualización de estados, con sus llamadas contadas por código HTTP.
 
 ## `app/domain/shipment_status.py`: los estados de un envío
 `ExpresoShipmentStatus` tiene los cuatro estados que informa Expreso: `CREATED`, `IN_TRANSIT`, `DELIVERED` y `EXCEPTION`.

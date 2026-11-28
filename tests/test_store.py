@@ -144,7 +144,7 @@ def test_shipments_are_listed_newest_first_and_can_be_filtered_by_status(store):
     assert [s["note_number"] for s in store.list_shipments()] == [
         "R-10000003", "R-10000002", "R-10000001"
     ]
-    assert [s["note_number"] for s in store.list_shipments("EXCEPTION")] == ["R-10000002"]
+    assert [s["note_number"] for s in store.list_shipments(statuses=["EXCEPTION"])] == ["R-10000002"]
     assert store.shipments_to_refresh() == [
         ("AND1", "R-10000001"), ("AND2", "R-10000002"), ("AND3", "R-10000003")
     ]

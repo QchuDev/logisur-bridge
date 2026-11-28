@@ -88,7 +88,9 @@ Las decisiones de diseño, con sus alternativas, están en [docs/adr/](docs/adr/
 
 La interfaz está en otro repositorio: [logisur-monitor](https://github.com/QchuDev/logisur-monitor). Es una app web (Streamlit) para el equipo de operaciones que lee los envíos de este backend: muestra el estado de cada envío, los remitos con problemas y su motivo, y permite cargar un export o un remito suelto. Para eso este backend expone, además de `POST /shipments`:
 
-- `GET /shipments`: los envíos que Expreso conoce y su último estado (filtrable por estado).
+- `GET /shipments`: los envíos que Expreso conoce y su último estado, con filtros (estado, provincia, servicio, búsqueda, atrasados), orden y paginación. `GET /shipments/summary`: los números del tablero.
 - `POST /shipments/refresh`: vuelve a consultar a Expreso el estado de todos los envíos conocidos.
+- `GET /unsent`: los remitos que Expreso rechazó o no respondió y no tienen envío.
+- `GET /log` y `GET /operations`: las llamadas a Expreso con lo enviado y lo respondido, y los lotes (envíos y actualizaciones) con sus llamadas por código HTTP.
 
-> En el refactor en curso (`refactor-plans/`) el monitor se reemplaza, y se agregan `GET /log` y `GET /operations` para leer el log de las llamadas a Expreso. El monitor actual (Streamlit) usaba `GET /events` y `GET /batches`, que ya no existen: no funciona con esta versión.
+> El monitor actual (Streamlit) usaba `GET /events` y `GET /batches`, que ya no existen: no funciona con esta versión. En el refactor en curso (`refactor-plans/`) se reemplaza por uno nuevo que usa estos endpoints.

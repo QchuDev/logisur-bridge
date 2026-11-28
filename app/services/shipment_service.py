@@ -9,7 +9,12 @@ from app.domain.carrier import is_same_carrier
 from app.domain.delivery_note import DeliveryNote, field_path
 from app.domain.outcomes import FieldError, NoteOutcome
 from app.services.ports import ShipmentGateway, UnknownProvince
-from app.services.results import NoteResult, RefreshResult, SubmitResult
+from app.services.results import (
+    NoteResult,
+    RefreshResult,
+    SubmitResult,
+    expreso_field_errors,
+)
 
 Processed = tuple[NoteResult, list[Call]]  # what happened to a note, and the calls to record
 
@@ -20,18 +25,6 @@ def _pick(raw: dict, *names: str) -> Any:
         if name in raw:
             return raw[name]
     return None
-
-
-def _expreso_field_errors(body: dict) -> list[FieldError]:
-    """The fields Expreso says are wrong (a 422), as errors of ours."""
-    details = body.get("details")
-    return [
-        FieldError(field=d["field"], code="rejected_by_expreso", message=d["message"])
-        for d in (details if isinstance(details, list) else [])
-        if isinstance(d, dict)
-        and isinstance(d.get("field"), str)
-        and isinstance(d.get("message"), str)
-    ]
 
 
 class ShipmentService:
@@ -156,7 +149,7 @@ class ShipmentService:
             )
             return outcome, calls
         if created.http_status == 422:
-            errors = _expreso_field_errors(created.body)
+            errors = expreso_field_errors(created.body)
             outcome = result(
                 number, NoteOutcome.REJECTED, http_status=422, errors=errors,
                 reason=None if errors else created.body["error"],

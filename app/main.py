@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.adapters.expreso.client import ExpresoClient
-from app.api import shipments
+from app.api import log, shipments
 from app.config.settings import Settings, get_settings
 
 
@@ -35,6 +35,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["*"],
     )
     app.include_router(shipments.router)
+    app.include_router(log.router)
     return app
 
 

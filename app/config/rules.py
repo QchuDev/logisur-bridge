@@ -4,6 +4,8 @@ The modules with logic import these values and do not repeat them. What changes
 with the deployment (URLs, keys, paths, timeouts) is in `settings.py`.
 """
 
+from datetime import timedelta, timezone
+
 # --- carrier --------------------------------------------------------------------------
 
 # The export has notes of every carrier; only this one is sent to Expreso.
@@ -31,3 +33,19 @@ SERVICE_MAP = {
     "NORMAL": "standard",
     "URGENTE": "express",
 }
+
+# --- shipments --------------------------------------------------------------------------
+
+# A shipment in one of these statuses is late when its estimated delivery date has passed.
+OPEN_STATUSES = ("CREATED", "IN_TRANSIT")
+
+# The day of the business is the Argentine one. Argentina has no daylight saving time, so a
+# fixed offset is exact (and needs no timezone database in the container).
+BUSINESS_TZ = timezone(timedelta(hours=-3))
+
+# --- pagination of the read endpoints ----------------------------------------------------
+
+SHIPMENTS_DEFAULT_LIMIT = 50  # also for the unsent notes and the operations
+SHIPMENTS_MAX_LIMIT = 200
+LOG_DEFAULT_LIMIT = 100
+LOG_MAX_LIMIT = 500

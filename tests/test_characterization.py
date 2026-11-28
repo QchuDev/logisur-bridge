@@ -36,11 +36,11 @@ def test_a_full_day_through_the_api(client, gateway, store, sample_export):
     assert (refreshed["checked"], refreshed["failed"]) == (20, 0)
 
     # 4. The shipments, and the filter by status.
-    shipments = client.get("/shipments").json()
+    shipments = client.get("/shipments").json()["items"]
     assert len(shipments) == 20
     assert {s["tracking_id"] for s in shipments} == set(gateway.created.values())
     assert [s["tracking_id"] for s in shipments if s["status"] == "EXCEPTION"] == [tracking_id]
-    only_exceptions = client.get("/shipments", params={"status": "EXCEPTION"}).json()
+    only_exceptions = client.get("/shipments", params={"status": "EXCEPTION"}).json()["items"]
     assert [s["tracking_id"] for s in only_exceptions] == [tracking_id]
     assert all(s["estimated_delivery"] == "2026-10-02" for s in shipments)
 
@@ -97,7 +97,7 @@ def test_what_happens_to_notes_that_do_not_become_a_shipment(client, gateway, st
         ("R-10000002", "create", 422, 1),
         ("R-10000003", "create", 503, 3),
     ]  # the unknown province and the other carrier never reached Expreso
-    assert [s["note_number"] for s in client.get("/shipments").json()] == ["R-10000001"]
+    assert [s["note_number"] for s in client.get("/shipments").json()["items"]] == ["R-10000001"]
 
 
 def test_without_provinces_nothing_is_sent(client, gateway, store):
@@ -109,4 +109,4 @@ def test_without_provinces_nothing_is_sent(client, gateway, store):
     assert result["results"][0]["reason"] == "provinces_unavailable: service_unavailable"
     assert gateway.provinces_calls == 1 and gateway.created == {}
     assert [(e["action"], e["http_status"]) for e in store.log()] == [("provinces", 503)]
-    assert client.get("/shipments").json() == []
+    assert client.get("/shipments").json()["items"] == []
