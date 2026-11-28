@@ -10,7 +10,6 @@ from app.domain.dto import (
     ShipmentStatusResponse,
     ValidationErrorResponse,
 )
-from app.services.ports import ShipmentGateway
 
 PAYLOAD = {"external_ref": "R-10000001"}
 CREATED = {"tracking_id": "AND1", "external_ref": "R-10000001"}
@@ -30,13 +29,6 @@ def make_client(handler, max_attempts=3) -> tuple[ExpresoClient, list[httpx.Requ
         transport=httpx.MockTransport(record),
     )
     return client, requests
-
-
-def test_the_client_implements_the_gateway():
-    assert isinstance(ExpresoClient(), ShipmentGateway)
-
-
-# --- POST /v1/shipments --------------------------------------------------------
 
 
 def test_created_shipment_with_its_http_status_and_raw_answer():

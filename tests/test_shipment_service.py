@@ -8,7 +8,6 @@ from app.domain.dto import (
     ValidationErrorResponse,
 )
 from app.domain.event import EventType
-from app.services.ports import ShipmentGateway
 from app.services.shipment_service import ShipmentService
 from tests.fakes import FakeGateway
 from tests.helpers import api_result, make_input
@@ -25,13 +24,6 @@ def log(events, result):
 
 def types(events, result) -> list[tuple[str | None, EventType]]:
     return [(e.note_number, e.type) for e in log(events, result)]
-
-
-def test_the_fake_is_a_gateway():
-    assert isinstance(FakeGateway(), ShipmentGateway)
-
-
-# --- a note that goes all the way ----------------------------------------------
 
 
 def test_a_valid_note_creates_the_shipment_and_checks_its_status(events):

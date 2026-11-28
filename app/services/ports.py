@@ -3,7 +3,7 @@
 The services depend on these, not on the HTTP client, so they can be tested
 with a fake and the carrier could be replaced.
 """
-from typing import Protocol, runtime_checkable
+from typing import Protocol
 
 from app.domain.dto import (
     ApiResult,
@@ -20,7 +20,6 @@ CreateShipmentBody = (
 )
 
 
-@runtime_checkable
 class ShipmentGateway(Protocol):
     """The carrier. No method raises for an HTTP error: the outcome is in the result."""
 

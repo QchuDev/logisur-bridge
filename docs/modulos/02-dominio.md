@@ -93,6 +93,5 @@ Modelan lo que devuelve Expreso, según `API.md`.
 | `ErrorResponse` | Cualquier otro error: `error` y `message` |
 | `ProvincesResponse` | `GET /v1/provinces` |
 | `ShipmentStatusResponse` | `GET /v1/shipments/{tracking_id}`: `status` (`ExpresoShipmentStatus`) y `estimated_delivery` |
-| `ShipmentSearchResponse` | Búsqueda por referencia (todavía no se usa) |
 
 `ApiResult` envuelve cualquiera de ellos con lo que se necesita para registrar la llamada: `body`, `http_status`, `attempts` y `raw`. Se explica en [05-cliente-expreso.md](05-cliente-expreso.md).

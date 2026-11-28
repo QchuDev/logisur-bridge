@@ -53,17 +53,6 @@ class ProvincesResponse(BaseModel):
     provinces: list[str]
 
 
-class ShipmentSummary(BaseModel):
-    tracking_id: str
-    external_ref: str
-
-
-class ShipmentSearchResponse(BaseModel):
-    """200 on GET /v1/shipments?external_ref=..."""
-
-    items: list[ShipmentSummary] = Field(default_factory=list)
-
-
 class ShipmentStatusResponse(BaseModel):
     """200 on GET /v1/shipments/{tracking_id}."""
 
